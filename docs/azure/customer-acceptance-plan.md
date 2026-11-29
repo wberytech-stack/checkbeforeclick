@@ -27,7 +27,7 @@ Entra External ID sign-up/sign-in (authorization code + PKCE), opaque `__Host-cb
 | A10 | Block local storage; choose Dark | applies for the visit, no errors |
 | A11 | Choose Dark, reload, open welcome page | dark persists on both pages |
 | A12 | Keyboard only: tab through header, form, history | visible focus on every control; screen-reader names present |
-| A13 | Response headers on `/azure` and APIs | no-store on APIs, nosniff, same-origin CSP, frame-ancestors none, Referrer-Policy no-referrer (asserted by the container smoke test) |
+| A13 | Response headers on `/azure` and APIs | no-store on APIs, nosniff, same-origin CSP, frame-ancestors none, Referrer-Policy same-origin (asserted by `test-security-headers.mjs`; `no-referrer` would make browsers send `Origin: null` on the logout form and break sign-out) |
 | A14 | Web Risk key search in logs and URLs | key absent (header-only) |
 
 ## Automated evidence available now

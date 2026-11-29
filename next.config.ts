@@ -12,7 +12,10 @@ const azureSecurityHeaders = [
   ].join("; ") },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
-  { key: "Referrer-Policy", value: "no-referrer" },
+  // NOT "no-referrer": with it browsers send `Origin: null` on same-origin form POST navigations (the logout
+  // form), which the CSRF check rightly rejects, so sign-out silently fails. "same-origin" still sends no
+  // referrer cross-origin (for example to Entra) and keeps a real Origin for same-origin form posts.
+  { key: "Referrer-Policy", value: "same-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
 ];

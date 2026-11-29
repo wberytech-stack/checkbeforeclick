@@ -121,3 +121,8 @@ node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --ex
 
 # Tenant scan admission: concurrent submissions, per-tenant limits, no rows for rejected requests.
 node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/azure-data/validate-scan-admission-db.mjs
+
+# Optional real-browser logout/revocation test (needs a prior `CBC_AZURE_ONLY_MODE=1 next build` and Playwright).
+if [ "${CBC_BROWSER_E2E:-}" = "1" ]; then
+  node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/azure-data/validate-browser-logout-e2e.mjs
+fi

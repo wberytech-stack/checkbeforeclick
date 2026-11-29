@@ -490,7 +490,7 @@ export default function AzureScanPage() {
                           <td className="px-3 py-3 capitalize">{item.status}</td>
                           <td className="px-3 py-3"><span className={item.verdict === "dangerous" && item.status === "complete" ? "font-semibold text-rose-700 dark:text-rose-300" : item.verdict === "suspicious" && item.status === "complete" ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{historyRiskLabel(item)}</span></td>
                           <td className="whitespace-nowrap px-3 py-3 text-xs">{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="px-5 py-3"><button type="button" onClick={() => { setScanId(item.id); setScan(null); setError(null); document.getElementById("investigation")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+                          <td className="px-5 py-3"><button type="button" onClick={() => { setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
                             aria-label={"Inspect scan " + item.id}
                             className="rounded-md px-2 py-1 font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300 dark:hover:bg-[#203752]">Inspect</button></td>
                         </tr>

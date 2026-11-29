@@ -304,3 +304,4 @@ and the tenant's sign-up user-flow configuration. None was touched.
 - `/azure` includes a `<noscript>` sign-in link so the Entra entrypoint exists in server-rendered HTML (fixes the real-container smoke assertion that failed in CI on 6245987).
 - Customer acceptance plan: `docs/azure/customer-acceptance-plan.md`.
 - Azure-only builds send CSP (same-origin only, no framing), nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy and COOP via next.config.ts; verified with no console violations on a real server, asserted in the container smoke test.
+- Inspecting the already-selected scan now bumps refreshKey so the result reloads instead of staying at "Loading scan status…" (Codex P2 on 7ca9da4); verified in a browser against a real standalone server with mocked APIs.

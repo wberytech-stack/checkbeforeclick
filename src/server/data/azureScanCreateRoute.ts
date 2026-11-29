@@ -10,6 +10,7 @@ import {
 } from "../auth/azureTenantSession";
 import { parseAzureRuntimeConfig, type AzureRuntimeEnvironment } from "../auth/azureRuntimeConfig";
 import { canonicalPublicUrl } from "../workers/azureUrlProcessor";
+import { ADMISSION_COUNT_SQL, ADMISSION_LOCK_SQL, decideAdmission } from "./azureScanAdmission";
 
 export type AzureScanCreateDependencies = AzureTenantSessionDependencies & {
   env: AzureRuntimeEnvironment;
@@ -131,6 +132,13 @@ export async function runAzureScanCreateRoute(
         if (session.role !== "owner" && session.role !== "admin" && session.role !== "member") {
           return { kind: "forbidden" as const };
         }
+        // Admission control: serialize per organization, then enforce tenant limits
+        // BEFORE a durable scan and outbox job exist. Fails closed on malformed output.
+        await client.query(ADMISSION_LOCK_SQL, [session.organizationId]);
+        const counts = await client.query(ADMISSION_COUNT_SQL, [session.organizationId, session.userId]);
+        if (counts.rows.length !== 1) throw new Error("Invalid admission result");
+        const admission = decideAdmission(counts.rows[0]);
+        if (!admission.admit) return { kind: "limited" as const, retryAfterSeconds: admission.retryAfterSeconds };
         const created = await client.query(CREATE_SQL, [input.inputType, input.rawInput]);
         if (created.rows.length !== 1 || typeof created.rows[0]?.id !== "string" ||
             !UUID.test(created.rows[0].id)) throw new Error("Invalid scan creation result");
@@ -138,6 +146,11 @@ export async function runAzureScanCreateRoute(
       });
     if (!result.authenticated) return respond(401, { error: "Unauthorized" });
     if (result.value.kind === "forbidden") return respond(403, { error: "Forbidden" });
+    if (result.value.kind === "limited") {
+      // Generic body: no counts or limits are disclosed. Retry-After is a coarse hint.
+      return Response.json({ error: "Too many scans. Please wait and try again." },
+        { status: 429, headers: { ...HEADERS, "retry-after": String(result.value.retryAfterSeconds) } });
+    }
     return respond(201, { id: result.value.id, status: "pending" });
   } catch {
     // SQL/commit details, credentials and scan input never reach the browser.

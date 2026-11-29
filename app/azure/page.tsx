@@ -233,6 +233,13 @@ export default function AzureScanPage() {
         setError("Your account cannot submit scans.");
         return;
       }
+      if (response.status === 429) {
+        const wait = Number(response.headers.get("retry-after"));
+        setError(Number.isFinite(wait) && wait > 0
+          ? `You have reached the scan limit for now. Try again in about ${wait >= 120 ? Math.ceil(wait / 60) + " minutes" : wait >= 60 ? "a minute" : wait + " seconds"}.`
+          : "You have reached the scan limit for now. Try again shortly.");
+        return;
+      }
       if (!response.ok) throw new Error("Scan submission failed.");
       const id = parseScanCreated(await response.json());
       setScanId(id);

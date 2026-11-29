@@ -118,3 +118,6 @@ node scripts/azure-data/azure-runtime-preflight.mjs --disposable
 # lease-bound worker completion -> RLS-filtered evidence -> browser UI parser.
 # Uses only the same disposable loopback PostgreSQL cluster.
 node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/azure-data/validate-first-scan-db.mjs
+
+# Tenant scan admission: concurrent submissions, per-tenant limits, no rows for rejected requests.
+node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/azure-data/validate-scan-admission-db.mjs

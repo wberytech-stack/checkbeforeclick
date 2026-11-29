@@ -29,7 +29,8 @@ type Options = {
   contentType?: string; contentLength?: string; contentEncoding?: string;
   env?: Record<string, string | undefined>;
   sessions?: Record<string, unknown>[]; create?: Record<string, unknown>[];
-  contextOrg?: string; fail?: "session" | "context" | "create" | "commit";
+  contextOrg?: string; fail?: "session" | "context" | "create" | "commit" | "admission";
+  counts?: Record<string, unknown>[];
 };
 function fixture(options: Options = {}) {
   const calls: { sql: string; values: unknown[] }[] = [];
@@ -62,6 +63,15 @@ function fixture(options: Options = {}) {
               events.push("context");
               if (options.fail === "context") throw new Error("SQL password=SECRET");
               return { rows: [{ user_id: USER, organization_id: options.contextOrg ?? ORG }] };
+            }
+            if (sql.includes("pg_advisory_xact_lock")) {
+              events.push("lock");
+              if (options.fail === "admission") throw new Error("SQL password=SECRET");
+              return { rows: [{}] };
+            }
+            if (sql.includes("scan_admission_counts")) {
+              events.push("admission");
+              return { rows: options.counts ?? [{ active: "0", user_minute: "0", org_hour: "0" }] };
             }
             if (sql.includes("app_create_scan")) {
               events.push("create");
@@ -100,18 +110,18 @@ async function status(f: ReturnType<typeof fixture>, code: number) {
 await check("C01 committed tenant-scoped scan creation returns only id and pending", async () => {
   const f = fixture(); const response = await status(f, 201);
   assert.deepEqual(await response.json(), { id: SCAN, status: "pending" });
-  assert.deepEqual(f.events, ["BEGIN", "session", "context", "create", "COMMIT"]);
+  assert.deepEqual(f.events, ["BEGIN", "session", "context", "lock", "admission", "create", "COMMIT"]);
   assert.deepEqual(f.calls[0].values, [digest]);
   assert.deepEqual(f.calls[1].values, [USER, ORG]);
-  assert.deepEqual(f.calls[2].values, ["url", "https://example.org/"]);
-  assert.equal(f.calls[2].sql, "SELECT public.app_create_scan($1::text, $2::text) AS id");
+  assert.deepEqual(f.calls[4].values, ["url", "https://example.org/"]);
+  assert.equal(f.calls[4].sql, "SELECT public.app_create_scan($1::text, $2::text) AS id");
   assert.ok(!JSON.stringify(f.calls).includes(token));
 });
 await check("C02 browser-supplied tenant and role cannot select a tenant", async () => {
   const f = fixture({ url: ORIGIN + "/api/azure/scans", body: JSON.stringify({ input_type: "url", raw_input: "https://example.org/?tenant=" + FOREIGN }) });
   await status(f, 201);
   assert.deepEqual(f.calls[1].values, [USER, ORG]);
-  assert.deepEqual(f.calls[2].values, ["url", "https://example.org/?tenant=" + FOREIGN]);
+  assert.deepEqual(f.calls[4].values, ["url", "https://example.org/?tenant=" + FOREIGN]);
 });
 await check("C03 missing cookie denies before SQL", async () => {
   const f = fixture({ cookie: "" }); await status(f, 401); assert.deepEqual(f.events, []);
@@ -158,7 +168,7 @@ await check("C10 nested JSON and non-string values rejected", async () => {
 });
 await check("C11 order-independent valid JSON with whitespace accepted", async () => {
   const f = fixture({ body: ' { "raw_input" : "https://example.org/a", "input_type" : "url" } ' });
-  await status(f, 201); assert.deepEqual(f.calls[2].values, ["url", "https://example.org/a"]);
+  await status(f, 201); assert.deepEqual(f.calls[4].values, ["url", "https://example.org/a"]);
 });
 await check("C12 invalid scan types, blank and NUL rejected", async () => {
   for (const [input_type, raw_input] of [["pdf", "x"], ["url", "  "], ["url", "a\0b"]]) {
@@ -240,7 +250,7 @@ await check("C28 hostile raw input is bound data, not SQL", async () => {
   const attack = "https://example.org/?q=%27%3B%20DROP%20TABLE%20scans%3B--";
   const f = fixture({ body: JSON.stringify({ input_type: "url", raw_input: attack }) });
   const r = await status(f, 201);
-  assert.deepEqual(f.calls[2].values, ["url", attack]);
+  assert.deepEqual(f.calls[4].values, ["url", attack]);
   assert.ok(!(await r.text()).includes(attack));
 });
 await check("C29 unsupported input types cannot create unprocessable outbox jobs", async () => {
@@ -263,12 +273,55 @@ await check("C30a URL that expands past 2048 chars after canonicalization is rej
   const f = fixture({ body: JSON.stringify({ input_type: "url", raw_input: "https://google.com/" + "é".repeat(400) }) });
   await status(f, 400); assert.deepEqual(f.events, []);
 });
+await check("C40 admission lock and counts use only DB-derived tenant and user, before create", async () => {
+  const f = fixture(); await status(f, 201);
+  assert.deepEqual(f.calls[2].values, [ORG]);
+  assert.match(f.calls[2].sql, /pg_advisory_xact_lock/);
+  assert.deepEqual(f.calls[3].values, [ORG, USER]);
+  assert.match(f.calls[3].sql, /organization_id = \$1::uuid/);
+  assert.ok(!JSON.stringify(f.calls[3].values).includes(FOREIGN));
+});
+for (const [name, counts, retry] of [
+  ["C41 per-user rate limit", { active: "0", user_minute: "10", org_hour: "10" }, "60"],
+  ["C42 organization concurrency limit", { active: "10", user_minute: "0", org_hour: "10" }, "30"],
+  ["C43 organization hourly limit", { active: "0", user_minute: "0", org_hour: "120" }, "300"],
+] as const) {
+  await check(name + " returns 429 with Retry-After and creates nothing", async () => {
+    const f = fixture({ counts: [counts] });
+    const r = await f.run();
+    assert.equal(r.status, 429);
+    assert.equal(r.headers.get("retry-after"), retry);
+    assert.equal(r.headers.get("cache-control"), "private, no-store, max-age=0");
+    const text = await r.text();
+    assert.ok(!/\d/.test(text), "response must not disclose counts or limits");
+    assert.ok(!f.events.includes("create"), "no scan may be created");
+    assert.equal(f.events.at(-1), "COMMIT");
+  });
+}
+await check("C44 just below every limit is admitted", async () => {
+  const f = fixture({ counts: [{ active: "9", user_minute: "9", org_hour: "119" }] }); await status(f, 201);
+});
+await check("C45 malformed or missing admission counts fail closed with 503", async () => {
+  for (const counts of [[{ active: "x", user_minute: "0", org_hour: "0" }], [{ active: "-1", user_minute: "0", org_hour: "0" }],
+    [{ active: "0" }], [], [{ active: "0", user_minute: "0", org_hour: "0" }, { active: "0" }]]) {
+    const f = fixture({ counts }); await status(f, 503);
+    assert.ok(!f.events.includes("create")); assert.equal(f.events.at(-1), "ROLLBACK");
+  }
+});
+await check("C46 admission lock failure is sanitized and creates nothing", async () => {
+  const f = fixture({ fail: "admission" }); const r = await status(f, 503);
+  assert.ok(!(await r.text()).includes("SECRET")); assert.ok(!f.events.includes("create"));
+});
+await check("C47 rejected inputs never reach admission or database", async () => {
+  const f = fixture({ body: JSON.stringify({ input_type: "url", raw_input: "http://localhost/" }) });
+  await status(f, 400); assert.deepEqual(f.events, []);
+});
 await check("C31 canonical URL stored without fragment and with normalized host", async () => {
   const f = fixture({ body: JSON.stringify({
     input_type: "url", raw_input: "https://Example.ORG/path?q=1#private-fragment",
   }) });
   await status(f, 201);
-  assert.deepEqual(f.calls[2].values, ["url", "https://example.org/path?q=1"]);
+  assert.deepEqual(f.calls[4].values, ["url", "https://example.org/path?q=1"]);
 });
 await check("C32 oversized URL is rejected before creating a job", async () => {
   const f = fixture({ body: JSON.stringify({
@@ -280,7 +333,7 @@ await check("C33 valid public HTTP and HTTPS URLs create pending scans", async (
   for (const raw_input of ["http://example.org/a", "https://example.org/?q=1"]) {
     const f = fixture({ body: JSON.stringify({ input_type: "url", raw_input }) });
     await status(f, 201);
-    assert.equal(f.calls[2].values[1], raw_input);
+    assert.equal(f.calls[4].values[1], raw_input);
   }
 });
 console.log("\n=== Azure scan creation: " + passed + " passed, " + failed + " failed ===");

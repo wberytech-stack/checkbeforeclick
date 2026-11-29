@@ -28,6 +28,10 @@ export function canonicalPublicUrl(raw: string): string | null {
       host.split(".").some(part => part.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(part)) ||
       host.length > 253) return null;
   parsed.hash = ""; // fragments are never sent to a reputation provider
+  // Canonicalization percent-encodes non-ASCII characters and can expand the URL
+  // beyond the accepted input limit. Enforce the limit on the stored/serialized
+  // form so every accepted scan remains processable and readable.
+  if (parsed.href.length > 2048) return null;
   return parsed.href;
 }
 

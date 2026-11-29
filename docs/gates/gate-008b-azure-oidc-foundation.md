@@ -286,3 +286,8 @@ The root-layout footer also rendered as a white strip under the dark Azure pages
 
 **Not established:** a real Entra sign-in, a real PostgreSQL session, deployment, Azure Container Apps headers,
 and the tenant's sign-up user-flow configuration. None was touched.
+
+### 2026-11-29: Codex review fixes on 5576a02 (draft)
+
+- Web Risk API key moved from the request URL query string to the `x-goog-api-key` header (AGENTS.md section 11: no secrets in URLs). The offline test now asserts the key is absent from the URL and present only in the header.
+- `canonicalPublicUrl` now enforces the 2048-character limit on the serialized canonical URL, so inputs that expand under percent-encoding (e.g. 400 × "é") are rejected with 400 before any database write instead of being accepted and later failing in the worker/read path. Regression tests added (U05a, C30a).

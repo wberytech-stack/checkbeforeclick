@@ -43,6 +43,13 @@ await check("U13 reject malformed DNS labels before provider lookup", async () =
 await check("U05 reject oversized URLs", async () => {
   assert.equal(canonicalPublicUrl("https://example.com/" + "x".repeat(2100)), null);
 });
+await check("U05a reject URLs that exceed 2048 characters after canonicalization", async () => {
+  const raw = "https://google.com/" + "é".repeat(400);
+  assert.ok(raw.length <= 2048);
+  assert.equal(canonicalPublicUrl(raw), null);
+  const ok = canonicalPublicUrl("https://example.com/" + "x".repeat(2000));
+  assert.ok(ok !== null && ok.length <= 2048);
+});
 await check("U06 never look up rejected URLs or unsupported input", async () => {
   let calls = 0;
   const processor = createUrlReputationProcessor(async () => { calls++; return { threatTypes: [] }; });
@@ -88,4 +95,4 @@ await check("U12 provider never receives URL fragment or lease token", async () 
   assert.equal(seen.includes("11111111"), false);
 });
 console.log("\n=== Azure URL processor offline: " + passed + " passed ===");
-if (passed !== 13) process.exitCode = 1;
+if (passed !== 14) process.exitCode = 1;

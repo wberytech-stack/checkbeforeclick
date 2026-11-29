@@ -1,5 +1,6 @@
 // Google Web Risk is an OPTIONAL, replaceable reputation provider. This adapter
 // contacts only a fixed HTTPS API origin; it never fetches the submitted URL.
+// The API key is sent in the x-goog-api-key header, never in the URL.
 // Requires separately approved API setup/billing and secret configuration.
 import type { ThreatLookup, ThreatLookupResult } from "./azureUrlProcessor";
 
@@ -21,11 +22,10 @@ export function createWebRiskLookup(options: {
     const endpoint = new URL(API);
     endpoint.searchParams.set("uri", url);
     for (const type of TYPES) endpoint.searchParams.append("threatTypes", type);
-    endpoint.searchParams.set("key", options.apiKey);
     try {
       const response = await request(endpoint.href, {
         method: "GET", redirect: "manual", cache: "no-store",
-        referrerPolicy: "no-referrer", headers: { Accept: "application/json" },
+        referrerPolicy: "no-referrer", headers: { Accept: "application/json", "x-goog-api-key": options.apiKey },
         signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
       });
       if (response.status !== 200 || !response.body) throw new Error(ERROR);

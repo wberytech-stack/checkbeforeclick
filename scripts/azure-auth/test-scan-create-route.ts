@@ -259,6 +259,10 @@ await check("C30 private, metadata, reserved and IP targets rejected before data
     await status(f, 400); assert.deepEqual(f.events, []);
   }
 });
+await check("C30a URL that expands past 2048 chars after canonicalization is rejected before database access", async () => {
+  const f = fixture({ body: JSON.stringify({ input_type: "url", raw_input: "https://google.com/" + "é".repeat(400) }) });
+  await status(f, 400); assert.deepEqual(f.events, []);
+});
 await check("C31 canonical URL stored without fragment and with normalized host", async () => {
   const f = fixture({ body: JSON.stringify({
     input_type: "url", raw_input: "https://Example.ORG/path?q=1#private-fragment",

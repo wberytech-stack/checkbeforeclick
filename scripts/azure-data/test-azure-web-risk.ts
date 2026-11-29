@@ -16,7 +16,9 @@ await check("R01 fixed provider origin; no target HTTP request", async () => {
     assert.equal(endpoint.origin, "https://webrisk.googleapis.com");
     assert.equal(endpoint.pathname, "/v1/uris:search");
     assert.equal(endpoint.searchParams.get("uri"), "https://example.org/a?token=private");
-    assert.equal(endpoint.searchParams.get("key"), KEY);
+    assert.equal(endpoint.searchParams.has("key"), false);
+    assert.ok(!String(url).includes(KEY), "API key must never appear in the request URL");
+    assert.equal((init?.headers as Record<string, string>)["x-goog-api-key"], KEY);
     assert.deepEqual(endpoint.searchParams.getAll("threatTypes"),
       ["MALWARE", "SOCIAL_ENGINEERING", "UNWANTED_SOFTWARE"]);
     assert.equal(init?.redirect, "manual"); assert.equal(init?.cache, "no-store");

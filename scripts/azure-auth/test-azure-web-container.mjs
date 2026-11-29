@@ -70,6 +70,11 @@ try {
   const html = await ui.text();
   check(html.includes("Link intelligence") && html.includes("URL to investigate"), "security overview and scan form must be visible");
   check(html.includes("/auth/azure/start"), "Entra login entrypoint must be visible");
+  const csp = ui.headers.get("content-security-policy") ?? "";
+  check(csp.includes("default-src 'self'") && csp.includes("frame-ancestors 'none'") &&
+    csp.includes("object-src 'none'") && !/https?:\/\//.test(csp), "Azure pages must send a same-origin-only CSP");
+  check(ui.headers.get("x-content-type-options") === "nosniff" && ui.headers.get("x-frame-options") === "DENY",
+    "Azure pages must send nosniff and frame denial");
   check(html.includes("Analyze URL"), "scan submission control must be visible");
   check(html.includes("Investigation"), "investigation panel must be visible");
   check(html.includes("Recent scan history"), "real history panel must be visible");

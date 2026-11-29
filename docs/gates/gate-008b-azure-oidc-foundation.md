@@ -303,3 +303,4 @@ and the tenant's sign-up user-flow configuration. None was touched.
 - Shared `useAzureTheme` (useSyncExternalStore) replaces the effect-based theme code, removing the two `react-hooks` errors; the legacy dashboard apostrophe error is fixed. Lint: 0 errors.
 - `/azure` includes a `<noscript>` sign-in link so the Entra entrypoint exists in server-rendered HTML (fixes the real-container smoke assertion that failed in CI on 6245987).
 - Customer acceptance plan: `docs/azure/customer-acceptance-plan.md`.
+- Azure-only builds send CSP (same-origin only, no framing), nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy and COOP via next.config.ts; verified with no console violations on a real server, asserted in the container smoke test.

@@ -75,6 +75,10 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           set -uo pipefail
+          # Register the mask for the derived credential BEFORE transcript capture starts, so the
+          # value is never written to the transcript file (masking cannot redact a local file).
+          AUTH_B64="$(printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w0)"
+          echo "::add-mask::${AUTH_B64}"
           # Everything printed goes through the transcript so A7 can scan it.
           TRANSCRIPT="$RUNNER_TEMP/transcript.log"
           : > "$TRANSCRIPT"
@@ -88,8 +92,6 @@ jobs:
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "noreply@users.noreply.github.com"
           # The token never goes into a URL or a command line. git reads an Authorization header from its environment.
-          AUTH_B64="$(printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w0)"
-          echo "::add-mask::${AUTH_B64}"
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH_B64}"

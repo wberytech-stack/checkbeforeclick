@@ -135,6 +135,8 @@ Codex reviewed on request (`@codex review`) and reported four findings. All were
 | P2 | Kill switch checked only for `fix` | `validateDispatchInputs` checks it for both modes |
 | P2 | A failed model job left no handled-review record | `fix-publish` also runs after a failed `fix-edit`, but only to post the marker and fail; it never publishes a candidate |
 
+Second review (of `34ab8db`) found one more P1: the identity test registered the credential mask after transcript capture began, so the reversible header would be written into `transcript.log` and A7b would fail. Fixed in the next commit: the mask is registered before capture, and a static check enforces the order.
+
 Observed Codex behaviour (evidence for U1 and U4): on a **draft** PR, a `@codex review` comment produced a summary comment within about 20 seconds and a standard review plus inline comments in about 2 minutes. The author login was `chatgpt-codex-connector[bot]`. Re-review after a new commit (U2) is still unobserved.
 
 ### 3.2 How the first commit reaches Codex
@@ -249,7 +251,7 @@ Offline validation performed (2026-11-28), in a clean checkout of this branch:
 
 ```text
 node scripts/agent-collab/test-guard.mjs               -> 124 passed, 0 failed (includes tree/mode, candidate, marker and synthetic-review fixture cases)
-node scripts/agent-collab/test-workflow-safety.mjs     -> 63 passed, 0 failed (3 real files + 60 mutation tests)
+node scripts/agent-collab/test-workflow-safety.mjs     -> 64 passed, 0 failed (3 real files + 61 mutation tests)
 node scripts/agent-collab/test-router-filter.mjs       -> 29 passed, 0 failed
 yaml.safe_load on the three workflows                  -> parse OK
 bash -n on every run block (expressions replaced)      -> 0 syntax errors

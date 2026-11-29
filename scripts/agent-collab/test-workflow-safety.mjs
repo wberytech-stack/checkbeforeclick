@@ -152,6 +152,13 @@ export function check(file, text) {
       if (/token:\s*\$\{\{\s*steps\./.test(st) && !role.appToken) err(`job ${j.name}: checkout uses an App token but role ${roleName} must not`);
     }
 
+    // a derived credential must be masked before transcript capture begins
+    for (const b of runBlocks(body)) {
+      const tee = b.search(/exec\s*>\s*>\(tee/);
+      const mask = b.search(/::add-mask::/);
+      if (tee >= 0 && /AUTH_B64/.test(b) && (mask < 0 || mask > tee)) err(`job ${j.name}: add-mask must come before transcript capture (exec > >(tee))`);
+      if (/::add-mask::/.test(b) && /exec\s*>\s*>\(tee/.test(b) && mask > tee) err(`job ${j.name}: mask registered after capture`);
+    }
     // run blocks
     for (const b of runBlocks(body)) {
       for (const m of b.matchAll(/\$\{\{([^}]*)\}\}/g)) {
@@ -257,6 +264,9 @@ mutate(RUN, "drop the review trailer", (s) => s.split("CBC-Agent-Review").join("
 mutate(ID, "token in remote URL", (s) => s.replace('REMOTE_URL="https://github.com/${REPO}.git"', 'REMOTE_URL="https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git"'), /token is placed in a URL/);
 mutate(RUN, "failed model job no longer reaches publish", (s) => s.split("needs.fix-edit.result == 'failure' || ").join(""), /required guard/);
 mutate(RUN, "drop the failed-model marker step", (s) => s.split("the model job failed").join("model ok"), /required guard/);
+
+// round-3 review finding: mask before capture
+mutate(ID, "mask registered after transcript capture", (s) => { const m = '          echo "::add-mask::${AUTH_B64}"\n'; return s.replace(m, "").replace("          FAILS=0\n", "          FAILS=0\n" + m); }, /add-mask must come before/);
 
 // identity workflow
 mutate(ID, "enable the job", (s) => s.replace("if: ${{ false && inputs.confirm == 'RUN-A1-A7' }}", "if: ${{ inputs.confirm == 'RUN-A1-A7' }}"), /not hard-disabled/);

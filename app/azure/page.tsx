@@ -35,6 +35,7 @@ export default function AzureScanPage() {
   const [sessionEnded, setSessionEnded] = useState(false);
   const authRef = useRef<AzureAuthState>("checking");
   const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const generation = useRef(0);
   const { preference: theme, isDark, choose: chooseTheme } = useAzureTheme();
   const [refreshKey, setRefreshKey] = useState(0);
@@ -205,15 +206,16 @@ export default function AzureScanPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    setSubmitError(null);
     const normalized = validateSubmittedUrl(input);
     if (!normalized) {
-      setError("Enter a valid public http:// or https:// link (without credentials).");
+      setSubmitError("Enter a valid public http:// or https:// link (without credentials).");
       return;
     }
     generation.current++;
     setScanId(null);
     setScan(null);
-    setError(null);
+    setSubmitError(null);
     setBusy(true);
     try {
       const response = await fetch("/api/azure/scans", {
@@ -226,16 +228,16 @@ export default function AzureScanPage() {
       if (response.status === 401) {
         setLoginRequired(true);
         applyAuth("signed_out");
-        setError("Sign in to submit a scan.");
+        setSubmitError("Sign in to submit a scan.");
         return;
       }
       if (response.status === 403) {
-        setError("Your account cannot submit scans.");
+        setSubmitError("Your account cannot submit scans.");
         return;
       }
       if (response.status === 429) {
         const wait = Number(response.headers.get("retry-after"));
-        setError(Number.isFinite(wait) && wait > 0
+        setSubmitError(Number.isFinite(wait) && wait > 0
           ? `You have reached the scan limit for now. Try again in about ${wait >= 120 ? Math.ceil(wait / 60) + " minutes" : wait >= 60 ? "a minute" : wait + " seconds"}.`
           : "You have reached the scan limit for now. Try again shortly.");
         return;
@@ -246,7 +248,7 @@ export default function AzureScanPage() {
       setHistoryKey((value) => value + 1);
       setLoginRequired(false);
     } catch {
-      setError("Scan submission is temporarily unavailable. Try again.");
+      setSubmitError("Scan submission is temporarily unavailable. Try again.");
     } finally {
       setBusy(false);
     }
@@ -311,7 +313,7 @@ export default function AzureScanPage() {
           </div>
         </header>
         <div className="mx-auto flex max-w-[1600px]">
-          <aside className="hidden min-h-[calc(100vh-66px)] w-60 shrink-0 border-r border-slate-200 bg-white px-3 py-6 md:block dark:border-slate-700 dark:bg-[#111d30]">
+          <aside className="hidden min-h-[calc(100vh-66px)] w-60 shrink-0 border-r border-slate-200 bg-white px-3 py-6 lg:block dark:border-slate-700 dark:bg-[#111d30]">
             <p className="px-3 pb-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-400">Workspace</p>
             <nav aria-label="Security Center" className="space-y-1 text-sm">
               <a href="#overview" aria-current="page" className="flex items-center gap-3 rounded-lg bg-blue-50 px-3 py-2.5 font-semibold text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-500 dark:bg-[#183d65] dark:text-blue-200"><LayoutDashboard size={18} aria-hidden="true" /> Overview</a>
@@ -326,7 +328,7 @@ export default function AzureScanPage() {
             </div>
           </aside>
           <main id="security-main" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
-            <nav aria-label="Mobile navigation" className="mb-5 flex flex-wrap gap-2 text-xs md:hidden">
+            <nav aria-label="Mobile navigation" className="mb-5 flex flex-wrap gap-2 text-xs lg:hidden">
               <a href="#overview" className="rounded-md bg-blue-100 px-3 py-2 font-semibold text-blue-800 dark:bg-[#183d65] dark:text-blue-100">Overview</a>
               <a href="#analyze" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">Analyze</a>
               <a href="#investigation" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">Investigation</a>
@@ -379,6 +381,9 @@ export default function AzureScanPage() {
                   <button type="submit" disabled={busy || authState === "signed_out"} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-60">
                     <ScanSearch size={17} aria-hidden="true" /> {busy ? "Submitting…" : "Analyze URL"}
                   </button>
+                  {submitError && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">
+                    {submitError} {loginRequired && <a className="font-semibold underline" href="/auth/azure/start">Sign in with Microsoft</a>}
+                  </div>}
                   <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">Do not open a suspicious link to test it. An unknown verdict is not a safety clearance.</p>
                 </form>
               </section>
@@ -474,14 +479,21 @@ export default function AzureScanPage() {
                     <option value="active">In progress</option><option value="complete">Completed</option>
                   </select>
                 </div>
+                <div className="lg:hidden">
+                  <label htmlFor="history-sort" className="mb-1 block text-xs font-semibold">Sort by</label>
+                  <select id="history-sort" value={historySort} onChange={(event) => setHistorySort(event.target.value as "newest" | "oldest" | "severity")}
+                    className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:bg-[#0d192b]">
+                    <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="severity">Severity</option>
+                  </select>
+                </div>
               </div>
               {historyError && <p role="alert" className="mx-5 mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">{historyError}</p>}
               {historyBusy ? <p role="status" className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-400">Loading recent scans…</p>
                 : history && recentScans.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-300">No scans yet. Analyze your first URL above.</p>
                 : history && filteredHistory.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-300">No recent scans match your filters.</p>
-                : history && <div className="overflow-x-auto">
-                  <table className="w-full min-w-[650px] border-collapse text-left text-sm">
-                    <thead className="bg-slate-50 text-xs text-slate-600 dark:bg-[#0d192b] dark:text-slate-300">
+                : history && <div className="lg:overflow-x-auto">
+                  <table className="block w-full text-left text-sm lg:table lg:min-w-[650px] lg:border-collapse">
+                    <thead className="hidden bg-slate-50 text-xs lg:table-header-group text-slate-600 dark:bg-[#0d192b] dark:text-slate-300">
                       <tr><th scope="col" className="px-5 py-3 font-semibold">URL</th><th scope="col" className="px-3 py-3 font-semibold">Status</th>
                         <th scope="col" className="px-3 py-3 font-semibold">Risk</th>
                         <th scope="col" className="px-3 py-3 font-semibold">
@@ -490,14 +502,14 @@ export default function AzureScanPage() {
                             className="rounded underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-blue-500">{historySort === "severity" ? "Severity ↓" : "Submitted " + (historySort === "newest" ? "↓" : "↑")}</button>
                         </th><th scope="col" className="px-5 py-3 font-semibold">Details</th></tr>
                     </thead>
-                    <tbody>
+                    <tbody className="block lg:table-row-group">
                       {filteredHistory.map((item) => (
-                        <tr key={item.id} className={"border-t border-slate-200 dark:border-slate-700 " + (scanId === item.id ? "bg-blue-50 dark:bg-[#183d65]" : "")}>
-                          <td className="max-w-[350px] truncate px-5 py-3" title={item.raw_input}>{item.raw_input}</td>
-                          <td className="px-3 py-3 capitalize">{item.status}</td>
-                          <td className="px-3 py-3"><span className={item.verdict === "dangerous" && item.status === "complete" ? "font-semibold text-rose-700 dark:text-rose-300" : item.verdict === "suspicious" && item.status === "complete" ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{historyRiskLabel(item)}</span></td>
-                          <td className="whitespace-nowrap px-3 py-3 text-xs">{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="px-5 py-3"><button type="button" onClick={() => { setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
+                        <tr key={item.id} className={"block border-t border-slate-200 px-4 py-3 lg:table-row lg:p-0 dark:border-slate-700 " + (scanId === item.id ? "bg-blue-50 dark:bg-[#183d65]" : "")}>
+                          <td className="block break-all px-0 py-1 font-medium lg:table-cell lg:max-w-[350px] lg:truncate lg:break-normal lg:px-5 lg:py-3 lg:font-normal" title={item.raw_input}>{item.raw_input}</td>
+                          <td className="block px-0 py-1 capitalize lg:table-cell lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Status</span>{item.status}</td>
+                          <td className="block px-0 py-1 lg:table-cell lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Risk</span><span className={item.verdict === "dangerous" && item.status === "complete" ? "font-semibold text-rose-700 dark:text-rose-300" : item.verdict === "suspicious" && item.status === "complete" ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{historyRiskLabel(item)}</span></td>
+                          <td className="block px-0 py-1 text-xs lg:table-cell lg:whitespace-nowrap lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Submitted</span>{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3"><button type="button" onClick={() => { setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
                             aria-label={"Inspect scan " + item.id}
                             className="rounded-md px-2 py-1 font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300 dark:hover:bg-[#203752]">Inspect</button></td>
                         </tr>

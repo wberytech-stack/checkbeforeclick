@@ -90,6 +90,9 @@ jobs:
       - name: Offline Azure browser security headers regression tests
         run: node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning scripts/azure-auth/test-security-headers.mjs
 
+      - name: Tier 0 authentication abuse limiter (offline)
+        run: node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/azure-auth/test-auth-abuse-limiter.ts
+
       - name: Azure-only web routing fail-closed regression tests
         run: node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/azure-auth/test-azure-web-routing.ts
 

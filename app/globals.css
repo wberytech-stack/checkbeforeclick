@@ -157,3 +157,13 @@
 }
 /* Azure pages render their own themed footer; hide the root layout footer there. */
 body:has(.azure-footer) > footer:not(.azure-footer) { display: none; }
+
+/* Respect the user's reduced-motion setting (WCAG 2.3.3 / 2.2.2). */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

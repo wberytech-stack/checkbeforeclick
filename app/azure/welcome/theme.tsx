@@ -10,7 +10,10 @@ export function AzureWelcomeTheme({ children }: { children: ReactNode }) {
   return (
     <div className={isDark ? "dark" : ""}>
       <div className="min-h-screen bg-[#f3f6fa] text-slate-900 transition-colors dark:bg-[#080f1c] dark:text-slate-100">
-        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-xl dark:border-slate-600 dark:bg-[#122238]/95" role="group" aria-label="Appearance">
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-slate-950">
+          Skip to main content
+        </a>
+        <section aria-label="Appearance settings" className="flex justify-end border-b border-slate-200 bg-white px-4 py-1.5 dark:border-slate-700 dark:bg-[#0b1626]"><div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-600 dark:bg-[#122238]" role="group" aria-label="Appearance">
           {([
             { value: "light", label: "Light theme", Icon: Sun },
             { value: "dark", label: "Dark theme", Icon: Moon },
@@ -28,7 +31,7 @@ export function AzureWelcomeTheme({ children }: { children: ReactNode }) {
               <Icon size={18} aria-hidden="true" />
             </button>
           ))}
-        </div>
+        </div></section>
         {children}
       </div>
     </div>

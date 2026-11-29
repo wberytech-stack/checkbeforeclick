@@ -29,16 +29,13 @@ const features = [
 export default function AzureWelcomePage() {
   return (
     <AzureWelcomeTheme>
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-slate-950">
-        Skip to main content
-      </a>
       <header className="relative z-10 border-b border-slate-200 bg-white/90 dark:border-white/10 dark:bg-[#0c1727]/90">
         <nav aria-label="Main navigation" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <a href="/azure/welcome" aria-label="CheckBeforeClick home" className="inline-flex items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-400">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-700 dark:text-sky-300 ring-1 ring-blue-400/30" aria-hidden="true"><ShieldCheck size={23} /></span>
             <span className="flex flex-col">
               <span className="text-base font-bold tracking-tight">CheckBeforeClick</span>
-              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Security intelligence</span>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">Security intelligence</span>
             </span>
           </a>
           <div className="flex flex-wrap items-center gap-3">
@@ -73,13 +70,13 @@ export default function AzureWelcomePage() {
                   Create account or sign in
                 </a>
               </div>
-              <p className="mt-5 max-w-lg text-xs leading-6 text-slate-500 dark:text-slate-400">A reputation check is one signal, not proof that a link is safe. Never enter sensitive information on a site you do not trust.</p>
+              <p className="mt-5 max-w-lg text-xs leading-6 text-slate-600 dark:text-slate-400">A reputation check is one signal, not proof that a link is safe. Never enter sensitive information on a site you do not trust.</p>
             </div>
 
             <div aria-label="How a link investigation is organized" className="rounded-2xl border border-sky-300/15 bg-white/90 dark:bg-[#122238]/90 p-4 shadow-2xl shadow-black/30 sm:p-6">
               <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-4">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-950 dark:text-white"><ShieldCheck size={18} className="text-blue-700 dark:text-sky-300" aria-hidden="true" /> Investigation workflow</div>
-                <span className="rounded-full border border-slate-300 dark:border-white/15 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">How it works</span>
+                <span className="rounded-full border border-slate-300 dark:border-white/15 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">How it works</span>
               </div>
               <ol className="mt-5 space-y-4">
                 {[
@@ -89,11 +86,11 @@ export default function AzureWelcomePage() {
                 ].map((step) => (
                   <li key={step.number} className="flex gap-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0b192b] p-4">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-xs font-bold text-blue-700 dark:text-sky-300">{step.number}</span>
-                    <div><p className="font-semibold text-slate-950 dark:text-white">{step.title}</p><p className="mt-1 text-sm leading-6 text-slate-500 dark:text-slate-400">{step.detail}</p></div>
+                    <div><p className="font-semibold text-slate-950 dark:text-white">{step.title}</p><p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">{step.detail}</p></div>
                   </li>
                 ))}
               </ol>
-              <p className="mt-5 flex items-start gap-2 text-xs leading-6 text-slate-500 dark:text-slate-400"><CheckCircle2 size={16} className="mt-1 shrink-0 text-blue-700 dark:text-sky-300" aria-hidden="true" /> Designed to distinguish confirmed threats from inconclusive results.</p>
+              <p className="mt-5 flex items-start gap-2 text-xs leading-6 text-slate-600 dark:text-slate-400"><CheckCircle2 size={16} className="mt-1 shrink-0 text-blue-700 dark:text-sky-300" aria-hidden="true" /> Designed to distinguish confirmed threats from inconclusive results.</p>
             </div>
           </div>
         </section>
@@ -111,7 +108,7 @@ export default function AzureWelcomePage() {
                 </article>
               ))}
             </div>
-            <p className="mt-8 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><Fingerprint size={16} aria-hidden="true" /> English-language experience · Built for security-conscious teams and individuals</p>
+            <p className="mt-8 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400"><Fingerprint size={16} aria-hidden="true" /> English-language experience · Built for security-conscious teams and individuals</p>
           </div>
         </section>
       </main>

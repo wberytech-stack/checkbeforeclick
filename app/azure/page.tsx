@@ -267,10 +267,10 @@ export default function AzureScanPage() {
               <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-600 text-white" aria-hidden="true"><ShieldCheck size={23} /></span>
               <div>
                 <p className="text-base font-bold tracking-tight">CheckBeforeClick</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Security Center · Azure edition</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">Security Center · Azure edition</p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-start">
               <div role="group" aria-label="Appearance" className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-600 dark:bg-[#19283c]">
                 {([
                   { value: "light", label: "Light", Icon: Sun },
@@ -305,7 +305,7 @@ export default function AzureScanPage() {
         </header>
         <div className="mx-auto flex max-w-[1600px]">
           <aside className="hidden min-h-[calc(100vh-66px)] w-60 shrink-0 border-r border-slate-200 bg-white px-3 py-6 md:block dark:border-slate-700 dark:bg-[#111d30]">
-            <p className="px-3 pb-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Workspace</p>
+            <p className="px-3 pb-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-400">Workspace</p>
             <nav aria-label="Security Center" className="space-y-1 text-sm">
               <a href="#overview" aria-current="page" className="flex items-center gap-3 rounded-lg bg-blue-50 px-3 py-2.5 font-semibold text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-500 dark:bg-[#183d65] dark:text-blue-200"><LayoutDashboard size={18} aria-hidden="true" /> Overview</a>
               <a href="#analyze" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-200 dark:hover:bg-[#233650]"><ScanSearch size={18} aria-hidden="true" /> Analyze URL</a>
@@ -319,7 +319,7 @@ export default function AzureScanPage() {
             </div>
           </aside>
           <main id="security-main" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
-            <nav aria-label="Mobile navigation" className="mb-5 flex gap-2 text-xs md:hidden">
+            <nav aria-label="Mobile navigation" className="mb-5 flex flex-wrap gap-2 text-xs md:hidden">
               <a href="#overview" className="rounded-md bg-blue-100 px-3 py-2 font-semibold text-blue-800 dark:bg-[#183d65] dark:text-blue-100">Overview</a>
               <a href="#analyze" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">Analyze</a>
               <a href="#investigation" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">Investigation</a>
@@ -345,15 +345,15 @@ export default function AzureScanPage() {
             </div>
             <div className="mb-6 grid gap-3 sm:grid-cols-3" aria-label="Current investigation metrics">
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><Activity size={15} aria-hidden="true" /> Current scan</p>
+                <p className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400"><Activity size={15} aria-hidden="true" /> Current scan</p>
                 <p className="mt-3 text-lg font-bold capitalize">{scan?.scan.status ?? (scanId ? "Loading" : "Not started")}</p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><ShieldCheck size={15} aria-hidden="true" /> Current verdict</p>
+                <p className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400"><ShieldCheck size={15} aria-hidden="true" /> Current verdict</p>
                 <p className="mt-3 text-lg font-bold">{presentation?.label ?? "Awaiting analysis"}</p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><FileSearch size={15} aria-hidden="true" /> Evidence items</p>
+                <p className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400"><FileSearch size={15} aria-hidden="true" /> Evidence items</p>
                 <p className="mt-3 text-lg font-bold">{scan ? scan.evidence.length : "—"}</p>
               </div>
             </div>
@@ -361,7 +361,7 @@ export default function AzureScanPage() {
               <section id="analyze" aria-labelledby="analyze-heading" className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#142238]">
                 <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-700">
                   <h2 id="analyze-heading" className="flex items-center gap-2 text-base font-bold"><ScanSearch size={19} className="text-blue-600 dark:text-blue-300" aria-hidden="true" /> Analyze a URL</h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">The scanner checks reputation without opening the submitted website.</p>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">The scanner checks reputation without opening the submitted website.</p>
                 </div>
                 <form onSubmit={submit} aria-busy={busy} className="space-y-4 p-5">
                   <label htmlFor="scan-url" className="block text-sm font-semibold">URL to investigate</label>
@@ -372,7 +372,7 @@ export default function AzureScanPage() {
                   <button type="submit" disabled={busy || authState === "signed_out"} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-60">
                     <ScanSearch size={17} aria-hidden="true" /> {busy ? "Submitting…" : "Analyze URL"}
                   </button>
-                  <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">Do not open a suspicious link to test it. An unknown verdict is not a safety clearance.</p>
+                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">Do not open a suspicious link to test it. An unknown verdict is not a safety clearance.</p>
                 </form>
               </section>
               <section id="investigation" aria-labelledby="investigation-heading" aria-live="polite" className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#142238]">
@@ -391,11 +391,11 @@ export default function AzureScanPage() {
                     <div className="flex min-h-44 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center dark:border-slate-600 dark:bg-[#0d192b]">
                       <ScanSearch size={30} className="text-slate-400" aria-hidden="true" />
                       <p className="text-sm font-semibold">Ready for your first investigation</p>
-                      <p className="max-w-xs text-xs text-slate-500 dark:text-slate-400">Submit a URL to see its status, risk explanation and available evidence here.</p>
+                      <p className="max-w-xs text-xs text-slate-600 dark:text-slate-400">Submit a URL to see its status, risk explanation and available evidence here.</p>
                     </div>
                   ) : (
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Submitted URL</p>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">Submitted URL</p>
                       <p className="mt-1 break-all text-sm font-medium">{scan?.scan.raw_input ?? selectedHistory?.raw_input ?? input}</p>
                       {presentation ? (
                         <div className={`mt-4 rounded-lg border p-4 ${isDangerous ? "border-rose-300 bg-rose-50 dark:border-rose-700 dark:bg-[#3d202c]" : "border-blue-200 bg-blue-50 dark:border-[#35587c] dark:bg-[#152c45]"}`}>
@@ -426,7 +426,7 @@ export default function AzureScanPage() {
                           ))}
                         </div>
                       )}
-                      <p className="mt-5 break-all text-[11px] text-slate-500 dark:text-slate-400">Scan ID: {scanId}</p>
+                      <p className="mt-5 break-all text-[11px] text-slate-600 dark:text-slate-400">Scan ID: {scanId}</p>
                     </div>
                   )}
                 </div>
@@ -437,7 +437,7 @@ export default function AzureScanPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
                 <div>
                   <h2 id="history-heading" className="flex items-center gap-2 text-base font-bold"><History size={19} className="text-blue-600 dark:text-blue-300" aria-hidden="true" /> Recent scan history</h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Most recent 50 URL scans in your workspace. Counts are not all-time totals.</p>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Most recent 50 URL scans in your workspace. Counts are not all-time totals.</p>
                 </div>
                 <button type="button" onClick={() => setHistoryKey((value) => value + 1)}
                   className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:hover:bg-slate-700">
@@ -445,15 +445,15 @@ export default function AzureScanPage() {
                 </button>
               </div>
               <div className="grid gap-3 px-5 py-4 sm:grid-cols-3" aria-label="Recent history summary">
-                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-500 dark:text-slate-400">Recent scans</p><p className="mt-1 text-xl font-bold">{history ? recentScans.length : "—"}</p></div>
-                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-500 dark:text-slate-400">Needs attention</p><p className="mt-1 text-xl font-bold">{history ? attentionCount : "—"}</p></div>
-                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-500 dark:text-slate-400">In progress</p><p className="mt-1 text-xl font-bold">{history ? activeCount : "—"}</p></div>
+                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-600 dark:text-slate-400">Recent scans</p><p className="mt-1 text-xl font-bold">{history ? recentScans.length : "—"}</p></div>
+                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-600 dark:text-slate-400">Needs attention</p><p className="mt-1 text-xl font-bold">{history ? attentionCount : "—"}</p></div>
+                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-600 dark:text-slate-400">In progress</p><p className="mt-1 text-xl font-bold">{history ? activeCount : "—"}</p></div>
               </div>
               <div className="flex flex-wrap items-end gap-3 px-5 pb-4">
                 <div className="min-w-[180px] flex-1">
                   <label htmlFor="history-search" className="mb-1 block text-xs font-semibold">Search recent scans</label>
                   <div className="relative">
-                    <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 text-slate-500" />
+                    <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 text-slate-600" />
                     <input id="history-search" type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)}
                       placeholder="URL or scan ID" className="w-full rounded-md border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:bg-[#0d192b]" />
                   </div>
@@ -469,7 +469,7 @@ export default function AzureScanPage() {
                 </div>
               </div>
               {historyError && <p role="alert" className="mx-5 mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">{historyError}</p>}
-              {historyBusy ? <p role="status" className="px-5 pb-5 text-sm text-slate-500 dark:text-slate-400">Loading recent scans…</p>
+              {historyBusy ? <p role="status" className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-400">Loading recent scans…</p>
                 : history && recentScans.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-300">No scans yet. Analyze your first URL above.</p>
                 : history && filteredHistory.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-300">No recent scans match your filters.</p>
                 : history && <div className="overflow-x-auto">
@@ -490,7 +490,7 @@ export default function AzureScanPage() {
                           <td className="px-3 py-3 capitalize">{item.status}</td>
                           <td className="px-3 py-3"><span className={item.verdict === "dangerous" && item.status === "complete" ? "font-semibold text-rose-700 dark:text-rose-300" : item.verdict === "suspicious" && item.status === "complete" ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{historyRiskLabel(item)}</span></td>
                           <td className="whitespace-nowrap px-3 py-3 text-xs">{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="px-5 py-3"><button type="button" onClick={() => { setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+                          <td className="px-5 py-3"><button type="button" onClick={() => { setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
                             aria-label={"Inspect scan " + item.id}
                             className="rounded-md px-2 py-1 font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300 dark:hover:bg-[#203752]">Inspect</button></td>
                         </tr>
@@ -498,9 +498,9 @@ export default function AzureScanPage() {
                     </tbody>
                   </table>
                 </div>}
-              {history?.has_more && <p className="border-t border-slate-200 px-5 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">Showing the latest 50 scans. Older scans are not included in this view.</p>}
+              {history?.has_more && <p className="border-t border-slate-200 px-5 py-3 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-400">Showing the latest 50 scans. Older scans are not included in this view.</p>}
             </section>
-            <p className="mt-6 text-xs text-slate-500 dark:text-slate-400">Current investigation metrics describe only the selected scan. Recent history and its counts cover at most 50 URL scans, not your entire organization history.</p>
+            <p className="mt-6 text-xs text-slate-600 dark:text-slate-400">Current investigation metrics describe only the selected scan. Recent history and its counts cover at most 50 URL scans, not your entire organization history.</p>
           </main>
         </div>
         <AzureFooter />

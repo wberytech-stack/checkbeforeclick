@@ -61,20 +61,29 @@ try {
   });
   const rejected = burst.find(r => r.status === 429);
   check("D03 429 carries Retry-After, no-store and a generic body", async () => {});
-  assert.ok(Number(rejected.headers.get("retry-after")) > 0);
+  const wait = Number(rejected.headers.get("retry-after"));
+  assert.ok(wait >= 1 && wait <= 300, "Retry-After must be a real, bounded wait: " + wait);
   assert.match(rejected.headers.get("cache-control") ?? "", /no-store/);
   assert.ok(!/\d/.test(await rejected.text()));
 
   const other = await submit(b.cookie, 1);
   check("D04 another tenant is unaffected by tenant A being at its limit", () => assert.equal(other.status, 201));
 
+  // Regression: a pending scan 30 minutes old (queue backed up) must STILL count against the queue-depth cap.
+  await owner.query("ALTER TABLE public.scans DISABLE TRIGGER USER");
+  await owner.query("UPDATE public.scans SET created_at = now() - interval '30 minutes' WHERE organization_id=$1", [a.org]);
+  await owner.query("ALTER TABLE public.scans ENABLE TRIGGER USER");
+  const backed = await submit(a.cookie, 98);
+  check("D04a pending scans 30 minutes old still hold the queue cap (no 15-minute escape hatch)", () => {
+    assert.equal(backed.status, 429); assert.equal(backed.headers.get("retry-after"), "300");
+  });
   // Pending scans older than the active window stop counting (worker outage must not lock a tenant out forever).
   // The integrity trigger makes created_at immutable for every runtime path; only this disposable-cluster owner ages rows.
   await owner.query("ALTER TABLE public.scans DISABLE TRIGGER USER");
   await owner.query("UPDATE public.scans SET created_at = now() - interval '2 hours' WHERE organization_id=$1", [a.org]);
   await owner.query("ALTER TABLE public.scans ENABLE TRIGGER USER");
   const after = await submit(a.cookie, 99);
-  check("D05 stale pending scans outside the windows no longer block the tenant", () => assert.equal(after.status, 201));
+  check("D05 pending scans older than the one-hour window (worker outage) no longer block the tenant", () => assert.equal(after.status, 201));
   console.log("\n=== Azure tenant scan admission (real PostgreSQL): " + passed + " passed ===");
 } finally {
   await Promise.all([app.end(), owner.end().catch(() => {})]);

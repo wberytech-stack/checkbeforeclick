@@ -71,7 +71,7 @@ function fixture(options: Options = {}) {
             }
             if (sql.includes("scan_admission_counts")) {
               events.push("admission");
-              return { rows: options.counts ?? [{ active: "0", user_minute: "0", org_hour: "0" }] };
+              return { rows: options.counts ?? [{ active: "0", user_minute: "0", org_hour: "0", user_oldest_age: null, org_oldest_age: null }] };
             }
             if (sql.includes("app_create_scan")) {
               events.push("create");
@@ -282,9 +282,12 @@ await check("C40 admission lock and counts use only DB-derived tenant and user, 
   assert.ok(!JSON.stringify(f.calls[3].values).includes(FOREIGN));
 });
 for (const [name, counts, retry] of [
-  ["C41 per-user rate limit", { active: "0", user_minute: "10", org_hour: "10" }, "60"],
-  ["C42 organization concurrency limit", { active: "10", user_minute: "0", org_hour: "10" }, "30"],
-  ["C43 organization hourly limit", { active: "0", user_minute: "0", org_hour: "120" }, "300"],
+  ["C41 per-user rate limit (oldest counted scan is 20 s old)", { active: "0", user_minute: "10", org_hour: "10", user_oldest_age: 20, org_oldest_age: 20 }, "40"],
+  ["C42 organization queue-depth limit (hint = one worker cadence)", { active: "10", user_minute: "0", org_hour: "10", user_oldest_age: null, org_oldest_age: 500 }, "300"],
+  ["C43 organization hourly limit (oldest counted scan is 10 min old)", { active: "0", user_minute: "0", org_hour: "60", user_oldest_age: null, org_oldest_age: 600 }, "3000"],
+  ["C43a several limits: the LONGEST wait wins, never an immediate second 429", { active: "10", user_minute: "10", org_hour: "60", user_oldest_age: 10, org_oldest_age: 3000 }, "600"],
+  ["C43b Retry-After is never 0 even at the window edge", { active: "0", user_minute: "10", org_hour: "10", user_oldest_age: 59.99, org_oldest_age: 59.99 }, "1"],
+  ["C43c clock skew or old data is clamped to the window", { active: "0", user_minute: "10", org_hour: "10", user_oldest_age: 0, org_oldest_age: 0 }, "60"],
 ] as const) {
   await check(name + " returns 429 with Retry-After and creates nothing", async () => {
     const f = fixture({ counts: [counts] });
@@ -299,11 +302,11 @@ for (const [name, counts, retry] of [
   });
 }
 await check("C44 just below every limit is admitted", async () => {
-  const f = fixture({ counts: [{ active: "9", user_minute: "9", org_hour: "119" }] }); await status(f, 201);
+  const f = fixture({ counts: [{ active: "9", user_minute: "9", org_hour: "59", user_oldest_age: 1, org_oldest_age: 1 }] }); await status(f, 201);
 });
 await check("C45 malformed or missing admission counts fail closed with 503", async () => {
-  for (const counts of [[{ active: "x", user_minute: "0", org_hour: "0" }], [{ active: "-1", user_minute: "0", org_hour: "0" }],
-    [{ active: "0" }], [], [{ active: "0", user_minute: "0", org_hour: "0" }, { active: "0" }]]) {
+  for (const counts of [[{ active: "x", user_minute: "0", org_hour: "0" }], [{ active: "-1", user_minute: "0", org_hour: "0" }], [{ active: "0", user_minute: "0", org_hour: "0", org_oldest_age: "NaN" }], [{ active: "0", user_minute: "10", org_hour: "0", user_oldest_age: -5 }],
+    [{ active: "0" }], [], [{ active: "0", user_minute: "0", org_hour: "0", user_oldest_age: null, org_oldest_age: null }, { active: "0" }]]) {
     const f = fixture({ counts }); await status(f, 503);
     assert.ok(!f.events.includes("create")); assert.equal(f.events.at(-1), "ROLLBACK");
   }

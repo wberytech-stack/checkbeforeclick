@@ -28,6 +28,7 @@ const POLICY = {
   },
   ".github/workflows/agent-pilot-router.yml": {
     triggers: ["pull_request_review", "pull_request"],
+    prTypes: "[opened, synchronize]",
     jobs: { "route-review": ["router", "pull_request_review"], "request-codex-review": ["router", "pull_request"] },
     guard: [
       '"$REVIEW_USER" = "$REVIEWER_LOGIN"', '"$REVIEW_COMMIT" = "$PR_HEAD_SHA"', '"$PR_DRAFT" = "true"', '"$PR_USER" = "${APP_SLUG}[bot]"',
@@ -82,6 +83,7 @@ export function check(file, text) {
     if (trig.slice().sort().join(",") !== want) err(`triggers must be exactly ${want}, found ${trig.join(",")}`);
     for (const f of FORBIDDEN_TRIGGERS) if (trig.includes(f)) err(`forbidden trigger ${f}`);
   }
+  if (pol.prTypes && !new RegExp("^  pull_request:\\n    types: " + pol.prTypes.replace(/[\[\]]/g, "\\$&") + "\\s*$", "m").test(code)) err(`pull_request types must be exactly ${pol.prTypes} (the fallback must also fire when the App opens the PR)`);
   if (/pull_request_target/.test(code)) err("pull_request_target is forbidden");
   if (!/^permissions:\s*\{\}\s*$/m.test(code)) err("top-level permissions must be {}");
   if (/id-token:/.test(code)) err("id-token permission is not needed and must not be granted");
@@ -268,6 +270,9 @@ mutate(RUN, "drop the failed-model marker step", (s) => s.split("the model job f
 // round-3 review finding: mask before capture
 mutate(ID, "mask registered after transcript capture", (s) => { const m = '          echo "::add-mask::${AUTH_B64}"\n'; return s.replace(m, "").replace("          FAILS=0\n", "          FAILS=0\n" + m); }, /add-mask must come before/);
 
+// round-4 review finding: fallback must fire on opened
+mutate(ROUTER, "drop the opened type", (s) => s.replace("types: [opened, synchronize]", "types: [synchronize]"), /pull_request types must be exactly/);
+
 // identity workflow
 mutate(ID, "enable the job", (s) => s.replace("if: ${{ false && inputs.confirm == 'RUN-A1-A7' }}", "if: ${{ inputs.confirm == 'RUN-A1-A7' }}"), /not hard-disabled/);
 mutate(ID, "wrong environment", (s) => s.replace("environment: agent-publisher", "environment: agent-model"), /environment must be/);
@@ -275,7 +280,7 @@ mutate(ID, "wrong environment", (s) => s.replace("environment: agent-publisher",
 // router
 mutate(ROUTER, "add a checkout", (s) => s.replace("    steps:\n      - name: Pre-filter", "    steps:\n      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803\n      - name: Pre-filter"), /must not use any action/);
 mutate(ROUTER, "read a secret", (s) => s.replace("GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ secrets.ANTHROPIC_API_KEY }}"), /must not read secret/);
-mutate(ROUTER, "use pull_request_target", (s) => s.replace("  pull_request:\n    types: [synchronize]", "  pull_request_target:\n    types: [opened]"), /trigger|pull_request_target/);
+mutate(ROUTER, "use pull_request_target", (s) => s.replace("  pull_request:\n    types: [opened, synchronize]", "  pull_request_target:\n    types: [opened]"), /trigger|pull_request_target/);
 mutate(ROUTER, "add issue_comment", (s) => s.replace("on:\n", "on:\n  issue_comment:\n"), /trigger/);
 mutate(ROUTER, "enable a job", (s) => s.replace("if: ${{ false && github.event_name == 'pull_request_review' }}", "if: ${{ github.event_name == 'pull_request_review' }}"), /not hard-disabled/);
 mutate(ROUTER, "contents write", (s) => s.replace("      contents: read", "      contents: write"), /not allowed for role/);

@@ -11,7 +11,7 @@
 #
 #   route-review          : Codex review submitted on an App-owned draft agent PR -> dispatch `fix`.
 #   request-codex-review  : OPTIONAL fallback. If Codex's automatic review does not fire on a new
-#                           commit pushed by the App, post `@codex review` once per head sha.
+#                           commit pushed by the App, and when the App opens the pilot PR, post `@codex review` once per head sha.
 #                           Needs CBC_CODEX_TRIGGER_MODE = comment. Unverified that Codex answers a bot comment.
 name: CBC agent pilot router (DISABLED)
 
@@ -19,7 +19,7 @@ on:
   pull_request_review:
     types: [submitted]
   pull_request:
-    types: [synchronize]
+    types: [opened, synchronize]
 
 permissions: {}
 

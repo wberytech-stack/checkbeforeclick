@@ -137,6 +137,8 @@ Codex reviewed on request (`@codex review`) and reported four findings. All were
 
 Second review (of `34ab8db`) found one more P1: the identity test registered the credential mask after transcript capture began, so the reversible header would be written into `transcript.log` and A7b would fail. Fixed in the next commit: the mask is registered before capture, and a static check enforces the order.
 
+Third review (of `3891c8f`) found one P2: the comment fallback subscribed only to `synchronize`, so the App opening the pilot PR (an `opened` event) never requested the first review. Fixed: the router subscribes to `opened` and `synchronize`; the once-per-head-SHA marker and the sender, draft and branch checks apply to both; a static check pins the list.
+
 Observed Codex behaviour (evidence for U1 and U4): on a **draft** PR, a `@codex review` comment produced a summary comment within about 20 seconds and a standard review plus inline comments in about 2 minutes. The author login was `chatgpt-codex-connector[bot]`. Re-review after a new commit (U2) is still unobserved.
 
 ### 3.2 How the first commit reaches Codex
@@ -251,7 +253,7 @@ Offline validation performed (2026-11-28), in a clean checkout of this branch:
 
 ```text
 node scripts/agent-collab/test-guard.mjs               -> 124 passed, 0 failed (includes tree/mode, candidate, marker and synthetic-review fixture cases)
-node scripts/agent-collab/test-workflow-safety.mjs     -> 64 passed, 0 failed (3 real files + 61 mutation tests)
+node scripts/agent-collab/test-workflow-safety.mjs     -> 65 passed, 0 failed (3 real files + 62 mutation tests)
 node scripts/agent-collab/test-router-filter.mjs       -> 29 passed, 0 failed
 yaml.safe_load on the three workflows                  -> parse OK
 bash -n on every run block (expressions replaced)      -> 0 syntax errors

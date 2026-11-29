@@ -155,3 +155,5 @@
     @apply font-sans;
   }
 }
+/* Azure pages render their own themed footer; hide the root layout footer there. */
+body:has(.azure-footer) > footer:not(.azure-footer) { display: none; }

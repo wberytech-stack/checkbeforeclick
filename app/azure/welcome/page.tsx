@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AzureWelcomeTheme } from "./theme";
+import { AzureFooter } from "../AzureFooter";
 import { ArrowRight, CheckCircle2, FileSearch, Fingerprint, LockKeyhole, ScanSearch, ShieldCheck } from "lucide-react";
 
 export const metadata: Metadata = {
@@ -114,6 +115,7 @@ export default function AzureWelcomePage() {
           </div>
         </section>
       </main>
+      <AzureFooter />
     </AzureWelcomeTheme>
   );
 }

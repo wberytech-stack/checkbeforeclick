@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Activity, FileSearch, History, LayoutDashboard, LogIn, LogOut, Monitor, Moon, RefreshCw, ScanSearch, Search, ShieldCheck, Sun } from "lucide-react";
+import { AzureFooter } from "./AzureFooter";
+import { nextAuthState, sessionJustEnded, type AzureAuthState } from "../../src/client/azureSessionUi";
 import { AZURE_THEME_STORAGE_KEY, parseAzureThemePreference, resolveAzureDarkTheme, type AzureThemePreference } from "../../src/client/azureTheme";
 import {
   type AzureScanView,
@@ -29,6 +31,9 @@ export default function AzureScanPage() {
   const [scan, setScan] = useState<AzureScanView | null>(null);
   const [busy, setBusy] = useState(false);
   const [loginRequired, setLoginRequired] = useState(false);
+  const [authState, setAuthState] = useState<AzureAuthState>("checking");
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const authRef = useRef<AzureAuthState>("checking");
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const [theme, setTheme] = useState<AzureThemePreference>("system");
@@ -41,6 +46,23 @@ export default function AzureScanPage() {
   const [historyQuery, setHistoryQuery] = useState("");
   const [historyFilter, setHistoryFilter] = useState<AzureHistoryFilter>("all");
   const [historySort, setHistorySort] = useState<"newest" | "oldest" | "severity">("newest");
+
+  // One place decides the signed-in state. When a signed-in browser is found signed out (expiry or revocation),
+  // evidence and history from the old session are cleared from the screen at once.
+  const applyAuth = useCallback((next: AzureAuthState) => {
+    const previous = authRef.current;
+    authRef.current = next;
+    setAuthState(next);
+    if (next === "signed_in") setSessionEnded(false);
+    if (sessionJustEnded(previous, next)) {
+      generation.current++;
+      setSessionEnded(true);
+      setScanId(null);
+      setScan(null);
+      setHistory(null);
+      setBusy(false);
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -84,6 +106,7 @@ export default function AzureScanPage() {
           // Clear investigation evidence when authentication or authorization is lost.
           setScan(null);
           setLoginRequired(response.status === 401);
+          if (response.status === 401) applyAuth("signed_out");
           setError(response.status === 401
             ? "Sign in to view your scan."
             : "Access to this scan was denied.");
@@ -122,7 +145,7 @@ export default function AzureScanPage() {
       controller.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [scanId, refreshKey]);
+  }, [scanId, refreshKey, applyAuth]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,7 +159,7 @@ export default function AzureScanPage() {
           headers: { Accept: "application/json" },
         });
         if (!response.ok) {
-          if (response.status === 401) throw new Error("Sign in to see your recent scans.");
+          if (response.status === 401) { applyAuth("signed_out"); throw new Error("Sign in to see your recent scans."); }
           if (response.status === 403) throw new Error("Access to recent scans was denied.");
           throw new Error("Recent scans are temporarily unavailable.");
         }
@@ -162,7 +185,43 @@ export default function AzureScanPage() {
     }
     void loadHistory();
     return () => controller.abort();
-  }, [historyKey]);
+  }, [historyKey, applyAuth]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let controller: AbortController | null = null;
+    async function check() {
+      controller?.abort();
+      const mine = new AbortController();
+      controller = mine;
+      try {
+        const response = await fetch("/api/azure/session", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: mine.signal,
+          headers: { Accept: "application/json" },
+        });
+        let body: unknown = null;
+        try { body = await response.json(); } catch { body = null; }
+        if (cancelled || mine.signal.aborted) return;
+        applyAuth(nextAuthState(authRef.current, response.status, body));
+      } catch {
+        // A network failure never signs anyone out.
+        if (cancelled || mine.signal.aborted) return;
+        applyAuth(nextAuthState(authRef.current, 0, null));
+      }
+    }
+    void check();
+    const onVisible = () => { if (document.visibilityState === "visible") void check(); };
+    const timer = window.setInterval(onVisible, 60_000);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      controller?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [applyAuth]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -187,6 +246,7 @@ export default function AzureScanPage() {
       });
       if (response.status === 401) {
         setLoginRequired(true);
+        applyAuth("signed_out");
         setError("Sign in to submit a scan.");
         return;
       }
@@ -245,14 +305,18 @@ export default function AzureScanPage() {
                   </button>
                 ))}
               </div>
+              {authState !== "signed_in" && authState !== "checking" && (
               <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:hover:bg-slate-700">
                 <LogIn size={15} aria-hidden="true" /> Sign in
               </a>
+              )}
+              {authState === "signed_in" && (
               <form action="/auth/azure/logout" method="post">
                 <button type="submit" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:hover:bg-slate-700">
                   <LogOut size={15} aria-hidden="true" /> Sign out
                 </button>
               </form>
+              )}
             </div>
           </div>
         </header>
@@ -278,6 +342,19 @@ export default function AzureScanPage() {
               <a href="#investigation" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">Investigation</a>
               <a href="#history" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">History</a>
             </nav>
+            {authState === "signed_out" && (
+              <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950 dark:border-blue-800 dark:bg-[#12294a] dark:text-blue-50">
+                <p>{sessionEnded ? "Your session ended. Sign in again to continue." : "Sign in or create an account to analyze URLs and see your scan history."}</p>
+                <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500">
+                  <LogIn size={15} aria-hidden="true" /> Sign in or create account
+                </a>
+              </div>
+            )}
+            {authState === "unknown" && (
+              <div role="status" className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">
+                We could not check your sign-in status. Some actions may fail until the connection recovers.
+              </div>
+            )}
             <div id="overview" className="mb-6">
               <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-blue-700 dark:text-blue-300">Security overview</p>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Link intelligence</h1>
@@ -309,7 +386,7 @@ export default function AzureScanPage() {
                     onChange={(event) => setInput(event.target.value)}
                     placeholder="https://example.com/path" maxLength={2048} required
                     className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-600 dark:bg-[#0d192b] dark:text-white dark:placeholder:text-slate-500" />
-                  <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-60">
+                  <button type="submit" disabled={busy || authState === "signed_out"} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-60">
                     <ScanSearch size={17} aria-hidden="true" /> {busy ? "Submitting…" : "Analyze URL"}
                   </button>
                   <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">Do not open a suspicious link to test it. An unknown verdict is not a safety clearance.</p>
@@ -443,6 +520,7 @@ export default function AzureScanPage() {
             <p className="mt-6 text-xs text-slate-500 dark:text-slate-400">Current investigation metrics describe only the selected scan. Recent history and its counts cover at most 50 URL scans, not your entire organization history.</p>
           </main>
         </div>
+        <AzureFooter />
       </div>
     </div>
   );

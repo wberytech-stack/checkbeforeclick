@@ -247,3 +247,42 @@ The following are unchanged:
 
 **Not established:** live Entra login, and Azure Container Apps' exact ingress headers. The fix does not depend on
 either, because nothing reads those headers.
+
+## 2026-11-29: browser session state, expiry handling and Azure footer (draft)
+
+**Gap found by running the built Azure-only server:** the Security Center showed "Sign in" and "Sign out" at the
+same time, never said whether a session was live, and only discovered an expired session when an action failed.
+The root-layout footer also rendered as a white strip under the dark Azure pages.
+
+**Changes**
+- `GET /api/azure/session` (`src/server/auth/azureSessionStatusRoute.ts`, `app/api/azure/session/route.ts`) returns only
+  `{"authenticated": true|false}` from the same expiry, revocation and membership-checked resolution used by every
+  protected route, in one committed transaction. No identity, organization, role, expiry instant or digest is returned.
+  GET only; any query string is refused; storage failures are 503 so an outage is never reported as "signed out".
+  Added to the Azure-only allowlist (`azureWebRouting.ts`) and its tests.
+- `src/client/azureSessionUi.ts`: strict body parsing and state transitions. Only an exact boolean counts; a 503 or
+  malformed body never signs anyone out. A signed-in browser that is found signed out clears the evidence and
+  history from the screen and says "Your session ended."
+- `app/azure/page.tsx`: shows Sign in only when signed out or unknown, Sign out only when signed in, a sign-in or
+  create-account banner when signed out (Entra's user flow provides sign-up from the same start route), a neutral
+  notice when status cannot be checked, and disables Analyze URL when signed out. The status is re-checked every
+  60 seconds while visible and when the tab becomes visible. A 401 from scan, history or submit also marks the browser signed out.
+- `app/azure/AzureFooter.tsx` and `globals.css`: one themed footer on the Azure pages; the root-layout footer is hidden there.
+
+**Evidence (2026-11-29, offline, no Azure, database, network or secret)**
+- `tsc --noEmit -p tsconfig.json`: exit 0.
+- All 32 offline CI steps of `azure-oidc-validate.yml` pass locally, including the new
+  `test-session-status-route.ts` (13) and `test-session-ui.ts` (20); `test-azure-web-routing.ts` 38.
+  Four steps need Docker or `az` and were **not exercised** here.
+- `next build --webpack` with `CBC_AZURE_ONLY_MODE=1` succeeded. The sandbox cannot reach Google Fonts, so local stand-in
+  font files were used for this check only; the committed code is unchanged. The standalone server contains no
+  `@supabase` package.
+- Real standalone server: `/api/azure/session` returns `{"authenticated":false}` without a cookie, 400 with a query, 405 for POST,
+  404 for a sub-path; legacy routes (`/login`, `/dashboard`, `/api/scan`, `/api/auth/login`) are 404.
+- Browser run (Chromium, session endpoint mocked): signed out, signed in, expiry mid-session (history cleared),
+  503 re-check keeps the session, first-load outage shows the neutral notice, and one visible footer on a dark surface
+  on both Azure pages: 19 of 19 checks.
+- ESLint reports no new problem; the two existing `react-hooks` findings in `page.tsx` and `welcome/theme.tsx` are unchanged.
+
+**Not established:** a real Entra sign-in, a real PostgreSQL session, deployment, Azure Container Apps headers,
+and the tenant's sign-up user-flow configuration. None was touched.

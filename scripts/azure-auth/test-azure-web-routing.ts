@@ -11,7 +11,7 @@ function check(name: string, path: string, expected: "allow" | "redirect" | "den
 check("root goes to Azure welcome page", "/", "redirect");
 for (const path of [
   "/azure", "/azure/", "/azure/welcome", "/auth/azure/start", "/auth/azure/logout",
-  "/auth/callback", "/api/azure/scans", "/api/azure/history", `/api/azure/scans/${ID}`, "/api/healthz",
+  "/auth/callback", "/api/azure/scans", "/api/azure/history", "/api/azure/session", `/api/azure/scans/${ID}`, "/api/healthz",
 ]) check("Azure route is reachable without legacy middleware", path, "allow");
 for (const path of [
   "/login", "/register", "/dashboard", "/scan", "/history",
@@ -19,7 +19,7 @@ for (const path of [
   "/api/azure/scans/bad", `/api/azure/scans/${ID}/evidence`,
   "/api/azure/scans/", "/azure-old", "/azure/dashboard", "/azure/welcome/extra",
   "/auth/azure/start/extra", "/auth/callback/extra",
-  "/api/healthz/extra", "//azure", "/.well-known/security.txt",
+  "/api/healthz/extra", "/api/azure/session/extra", "//azure", "/.well-known/security.txt",
 ]) check("legacy and unknown routes fail closed", path, "deny");
 // A broad extension-based matcher exclusion silently bypasses the proxy and
 // re-exposes old dynamic handlers. Lock down the Next matcher contract too.

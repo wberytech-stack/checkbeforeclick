@@ -51,8 +51,9 @@ export function validateDispatchInputs(i) {
     if (!/^[1-9][0-9]{0,5}$/.test(String(i.prNumber ?? ""))) reasons.push("pr number invalid");
     if (!/^[1-9][0-9]{0,15}$/.test(String(i.reviewId ?? ""))) reasons.push("review id invalid");
     if (!/^[0-9a-f]{40}$/.test(String(i.expectedHeadSha ?? ""))) reasons.push("expected head sha must be 40 hex chars");
-    if (i.pilotEnabled !== "enabled") reasons.push("pilot switch CBC_AGENT_PILOT_ENABLED is not 'enabled'");
   }
+  // The kill switch gates BOTH modes.
+  if (i.pilotEnabled !== "enabled") reasons.push("pilot switch CBC_AGENT_PILOT_ENABLED is not 'enabled'");
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -249,7 +250,8 @@ export function checkCandidateContent(buf) {
 // ---- handled-review records -----------------------------------------------------------
 // A review that produces no commit still must never run (and bill) twice. The publish job writes one
 // marker comment as the implementer App. Only a comment authored by that App counts.
-export const MARKER_RE = /^<!-- cbc-agent-handled-review:([1-9][0-9]{0,15}) round:([0-3]) outcome:(committed|no_change|no_findings) -->$/m;
+// The marker may sit anywhere in an App-authored comment (workflows put it on its own line, but prose before it must not hide it).
+export const MARKER_RE = /<!-- cbc-agent-handled-review:([1-9][0-9]{0,15}) round:([0-3]) outcome:(committed|no_change|no_findings) -->/;
 
 export function buildMarker({ reviewId, round, outcome }) {
   if (!/^[1-9][0-9]{0,15}$/.test(String(reviewId))) throw new Error("review id invalid");

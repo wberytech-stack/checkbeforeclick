@@ -19,7 +19,7 @@ const POLICY = {
     jobs: { "implement-edit": ["edit", "implement"], "implement-publish": ["publish", "implement"], "fix-verify": ["verify", "fix"], "fix-edit": ["edit", "fix"], "fix-publish": ["publish", "fix"] },
     guard: [
       'guard.mjs" inputs', ' pr --json', ' review --json', ' plan --commits', ' findings --review-json', ' tree --task', ' candidate --task', ' secrets --file',
-      " marker --review", "CBC-Agent-Round", "CBC-Agent-Review", "--disallowedTools", "Re-verify right before acting", "steps.reverify.outcome",
+      " marker --review", "the model job failed", "needs.fix-edit.result == 'failure'", "CBC-Agent-Round", "CBC-Agent-Review", "--disallowedTools", "Re-verify right before acting", "steps.reverify.outcome",
     ],
   },
   ".github/workflows/agent-identity-test.yml": {
@@ -158,6 +158,7 @@ export function check(file, text) {
         const e = m[1].trim();
         if (/^(inputs\.|github\.event\.|github\.head_ref|github\.ref_name)/.test(e)) err(`job ${j.name}: untrusted expression in run block: ${e}`);
       }
+      if (/x-access-token:\$|https:\/\/[^\s"]*@github\.com|\$\{?APP_TOKEN\}?@/.test(b)) err(`job ${j.name}: a token is placed in a URL (AGENTS.md section 11)`);
       if (/--force|push\s+(-f|--force)|git push[^\n]*\bmaster\b|git push[^\n]*\bmain\b/.test(b)) err(`job ${j.name}: force push or push to the default branch`);
       if (/gh pr merge|\/merge\b|--auto\b/.test(b)) err(`job ${j.name}: merge or auto-merge call`);
       if (/\bset\s+-[a-z]*x[a-z]*\b|\benv\b\s*(\||$)|\bprintenv\b/.test(b)) err(`job ${j.name}: environment dump or xtrace`);
@@ -251,6 +252,11 @@ mutate(RUN, "drop the candidate validation", (s) => s.split(" candidate --task")
 mutate(RUN, "drop the handled-review marker", (s) => s.split(" marker --review").join(" nomarker --review"), /required guard/);
 mutate(RUN, "drop the second verification", (s) => s.split("steps.reverify.outcome").join("steps.other.outcome"), /required guard/);
 mutate(RUN, "drop the review trailer", (s) => s.split("CBC-Agent-Review").join("CBC-X"), /required guard/);
+
+// round-2 review findings
+mutate(ID, "token in remote URL", (s) => s.replace('REMOTE_URL="https://github.com/${REPO}.git"', 'REMOTE_URL="https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git"'), /token is placed in a URL/);
+mutate(RUN, "failed model job no longer reaches publish", (s) => s.split("needs.fix-edit.result == 'failure' || ").join(""), /required guard/);
+mutate(RUN, "drop the failed-model marker step", (s) => s.split("the model job failed").join("model ok"), /required guard/);
 
 // identity workflow
 mutate(ID, "enable the job", (s) => s.replace("if: ${{ false && inputs.confirm == 'RUN-A1-A7' }}", "if: ${{ inputs.confirm == 'RUN-A1-A7' }}"), /not hard-disabled/);

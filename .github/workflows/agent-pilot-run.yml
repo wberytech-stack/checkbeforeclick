@@ -337,8 +337,9 @@ jobs:
 
   fix-publish:
     needs: [fix-verify, fix-edit]
-    # Runs after a model job that succeeded, or directly when there were no findings. Never after a failed verify.
-    if: ${{ false && !cancelled() && inputs.mode == 'fix' && needs.fix-verify.result == 'success' && (needs.fix-edit.result == 'success' || (needs.fix-edit.result == 'skipped' && needs.fix-verify.outputs.outcome == 'no_findings')) }}
+    # Runs after a model job that succeeded, or directly when there were no findings. It also runs after a FAILED model job,
+    # but only to record the review as handled (the model may have cost money); it never publishes a candidate then. Never after a failed verify.
+    if: ${{ false && !cancelled() && inputs.mode == 'fix' && needs.fix-verify.result == 'success' && (needs.fix-edit.result == 'success' || needs.fix-edit.result == 'failure' || (needs.fix-edit.result == 'skipped' && needs.fix-verify.outputs.outcome == 'no_findings')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: agent-publisher
@@ -350,6 +351,7 @@ jobs:
       ROUND: ${{ needs.fix-verify.outputs.round }}
       HEAD_REF: ${{ needs.fix-verify.outputs.head_ref }}
       OUTCOME: ${{ needs.fix-verify.outputs.outcome }}
+      EDIT_RESULT: ${{ needs.fix-edit.result }}
     steps:
       - name: Check out the dispatched master commit (read-only, no stored credential)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -403,10 +405,23 @@ jobs:
         run: |
           set -euo pipefail
           MARK="$(node "$RUNNER_TEMP/guard/guard.mjs" marker --review "$REVIEW_ID" --round 0 --outcome no_findings)"
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="Agent pilot: review ${REVIEW_ID} had no usable findings. The loop ends here. ${MARK}"
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="Agent pilot: review ${REVIEW_ID} had no usable findings. The loop ends here.
+          ${MARK}"
+
+      - name: The model job failed after it may have cost money, record the review as handled (nothing is published)
+        if: env.OUTCOME == 'findings' && env.EDIT_RESULT == 'failure'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          MARK="$(node "$RUNNER_TEMP/guard/guard.mjs" marker --review "$REVIEW_ID" --round "$ROUND" --outcome no_change)"
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="Agent pilot: the model job failed in round ${ROUND} for review ${REVIEW_ID}. No candidate was published. The loop ends here.
+          ${MARK}"
+          echo "model job failed; review recorded as handled"
+          exit 1
 
       - name: Download the candidate
-        if: env.OUTCOME == 'findings'
+        if: env.OUTCOME == 'findings' && env.EDIT_RESULT == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: candidate-${{ github.run_id }}
@@ -414,7 +429,7 @@ jobs:
 
       - name: Validate the candidate (exactly one regular file at the allowlisted path)
         id: candidate
-        if: env.OUTCOME == 'findings'
+        if: env.OUTCOME == 'findings' && env.EDIT_RESULT == 'success'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/stage/$(dirname "$CANDIDATE_PATH")"
@@ -422,7 +437,7 @@ jobs:
           node "$RUNNER_TEMP/guard/guard.mjs" candidate --task "$TASK_ID" --dir "$RUNNER_TEMP/stage"
 
       - name: Fresh clean checkout of the reviewed commit with the App token (nothing the model touched)
-        if: env.OUTCOME == 'findings'
+        if: env.OUTCOME == 'findings' && env.EDIT_RESULT == 'success'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ inputs.expected_head_sha }}
@@ -433,7 +448,7 @@ jobs:
 
       - name: Apply the candidate and check scope without git (modes, symlinks, extra files)
         id: scope
-        if: env.OUTCOME == 'findings'
+        if: env.OUTCOME == 'findings' && env.EDIT_RESULT == 'success'
         run: |
           set -euo pipefail
           cp -a repo "$RUNNER_TEMP/base"
@@ -446,7 +461,7 @@ jobs:
           node "$RUNNER_TEMP/guard/guard.mjs" tree --task "$TASK_ID" --base "$RUNNER_TEMP/base" --work repo
 
       - name: Commit and push to the same PR branch (non-fast-forward is refused)
-        if: env.OUTCOME == 'findings' && steps.scope.outputs.no_changes == 'false'
+        if: env.OUTCOME == 'findings' && env.EDIT_RESULT == 'success' && steps.scope.outputs.no_changes == 'false'
         run: |
           set -euo pipefail
           cd repo
@@ -459,19 +474,21 @@ jobs:
           git push -q origin "HEAD:refs/heads/${HEAD_REF}"
 
       - name: Model made no change, record the review as handled (a round was used)
-        if: env.OUTCOME == 'findings' && steps.scope.outputs.no_changes == 'true'
+        if: env.OUTCOME == 'findings' && env.EDIT_RESULT == 'success' && steps.scope.outputs.no_changes == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           MARK="$(node "$RUNNER_TEMP/guard/guard.mjs" marker --review "$REVIEW_ID" --round "$ROUND" --outcome no_change)"
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="Agent pilot: round ${ROUND} made no change for review ${REVIEW_ID}. The loop ends here. ${MARK}"
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="Agent pilot: round ${ROUND} made no change for review ${REVIEW_ID}. The loop ends here.
+          ${MARK}"
 
       - name: A paid run that failed validation still must not repeat (record the review as handled)
-        if: failure() && steps.reverify.outcome == 'success' && env.OUTCOME == 'findings'
+        if: failure() && steps.reverify.outcome == 'success' && env.OUTCOME == 'findings' && env.EDIT_RESULT == 'success'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           MARK="$(node "$RUNNER_TEMP/guard/guard.mjs" marker --review "$REVIEW_ID" --round "$ROUND" --outcome no_change)"
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="Agent pilot: round ${ROUND} failed validation for review ${REVIEW_ID}. Nothing was pushed. The loop ends here. ${MARK}"
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="Agent pilot: round ${ROUND} failed validation for review ${REVIEW_ID}. Nothing was pushed. The loop ends here.
+          ${MARK}"

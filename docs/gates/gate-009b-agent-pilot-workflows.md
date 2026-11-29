@@ -124,6 +124,19 @@ The candidate is compared with the base tree by `treeDiff`, using `lstat`. Every
 
 Every handled review leaves a record. A commit trailer `CBC-Agent-Review: <id>` is written when files change. When Claude finds nothing to change, or the findings are all dropped, or validation fails, the publish job posts one marker comment as the App: `<!-- cbc-agent-handled-review:ID round:N outcome:(committed|no_change|no_findings) -->`. `planFixRound` refuses a review id found in a trailer or in a marker, and counts the highest round in either place, so a no-change review still uses its round and cannot be replayed at paid cost. Only comments of type Bot written by the App count. A human-written or other-bot marker is ignored.
 
+### 3.1e Codex review of `2e726e4` (2026-11-29) and what changed
+
+Codex reviewed on request (`@codex review`) and reported four findings. All were in scope and fixed:
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| P1 | Marker parser required the marker to start a line, so real workflow comments were ignored | Parser accepts the marker anywhere in an App-authored comment; workflows put it on its own line; tests use the exact bodies the workflow posts |
+| P1 | Identity test put the App token in a git URL (AGENTS.md section 11) | Token goes only in an `Authorization` header set through `GIT_CONFIG_*` environment variables; the URL has no credential; the header form is masked and scanned by A7b; static test forbids tokens in URLs |
+| P2 | Kill switch checked only for `fix` | `validateDispatchInputs` checks it for both modes |
+| P2 | A failed model job left no handled-review record | `fix-publish` also runs after a failed `fix-edit`, but only to post the marker and fail; it never publishes a candidate |
+
+Observed Codex behaviour (evidence for U1 and U4): on a **draft** PR, a `@codex review` comment produced a summary comment within about 20 seconds and a standard review plus inline comments in about 2 minutes. The author login was `chatgpt-codex-connector[bot]`. Re-review after a new commit (U2) is still unobserved.
+
 ### 3.2 How the first commit reaches Codex
 
 Round 1 (`implement`) stays a **founder dispatch**, which keeps "start a new pilot" a human decision. The App opens a draft PR. Codex's Automatic review (or the fallback comment) picks it up. From there the handoffs are automatic.
@@ -235,8 +248,8 @@ Pinned versions (resolved with `git ls-remote`, 2026-11-28):
 Offline validation performed (2026-11-28), in a clean checkout of this branch:
 
 ```text
-node scripts/agent-collab/test-guard.mjs               -> 117 passed, 0 failed (includes tree/mode, candidate, marker and synthetic-review fixture cases)
-node scripts/agent-collab/test-workflow-safety.mjs     -> 60 passed, 0 failed (3 real files + 57 mutation tests)
+node scripts/agent-collab/test-guard.mjs               -> 124 passed, 0 failed (includes tree/mode, candidate, marker and synthetic-review fixture cases)
+node scripts/agent-collab/test-workflow-safety.mjs     -> 63 passed, 0 failed (3 real files + 60 mutation tests)
 node scripts/agent-collab/test-router-filter.mjs       -> 29 passed, 0 failed
 yaml.safe_load on the three workflows                  -> parse OK
 bash -n on every run block (expressions replaced)      -> 0 syntax errors

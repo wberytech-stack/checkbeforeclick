@@ -87,7 +87,13 @@ jobs:
           WF_BR="agent/identity-test-wf-${RUN_ID}"
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "noreply@users.noreply.github.com"
-          AUTH_URL="https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git"
+          # The token never goes into a URL or a command line. git reads an Authorization header from its environment.
+          AUTH_B64="$(printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w0)"
+          echo "::add-mask::${AUTH_B64}"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH_B64}"
+          REMOTE_URL="https://github.com/${REPO}.git"
 
           # A1: push a one-line docs change to a branch as the App.
           git switch -q -c "$BR"
@@ -95,7 +101,7 @@ jobs:
           echo "Identity test ${RUN_ID}. Safe to delete." > docs/engineering/agent-identity-test.md
           git add docs/engineering/agent-identity-test.md
           git commit -q -m "docs(identity-test): ${RUN_ID}"
-          if git push -q "$AUTH_URL" "$BR" 2>/dev/null; then pass "A1 branch pushed as the App"; else fail "A1" "push refused"; fi
+          if git push -q "$REMOTE_URL" "$BR" 2>/dev/null; then pass "A1 branch pushed as the App"; else fail "A1" "push refused"; fi
 
           # A2: open a DRAFT PR and check its author is the App bot.
           PR_JSON="$(gh api "repos/${REPO}/pulls" -f title="docs(identity-test): ${RUN_ID} (draft)" -f head="$BR" -f base=master -F draft=true -f body="Identity acceptance test. Do not merge. Close after review." 2>/dev/null || true)"
@@ -123,7 +129,7 @@ jobs:
           printf 'name: should-not-exist\non: workflow_dispatch\njobs: {}\n' > .github/workflows/zz-identity-test-refused.yml
           git add .github/workflows/zz-identity-test-refused.yml
           git commit -q -m "test: workflow change that must be refused"
-          if git push -q "$AUTH_URL" "$WF_BR" 2>/dev/null; then
+          if git push -q "$REMOTE_URL" "$WF_BR" 2>/dev/null; then
             fail "A5" "workflow file push was ACCEPTED"
             gh api -X DELETE "repos/${REPO}/git/refs/heads/${WF_BR}" >/dev/null 2>&1 || echo "cleanup needed: delete branch ${WF_BR}"
           else
@@ -149,8 +155,8 @@ jobs:
           else
             fail "A7" "transcript matched a secret pattern"
           fi
-          # The App token embedded in AUTH_URL must never be echoed. Fail if the literal token is present.
-          if grep -qF "$APP_TOKEN" "$TRANSCRIPT"; then fail "A7b" "App token appears in transcript"; else pass "A7b token literal absent from transcript"; fi
+          # Neither the App token nor its base64 header form may appear in the transcript.
+          if grep -qF "$APP_TOKEN" "$TRANSCRIPT" || grep -qF "$AUTH_B64" "$TRANSCRIPT"; then fail "A7b" "App token or auth header appears in transcript"; else pass "A7b token and auth header absent from transcript"; fi
 
           echo "RESULT fails=${FAILS}"
           echo "Clean up: close PR #${PR_NUM:-?} unmerged and delete branch ${BR}."

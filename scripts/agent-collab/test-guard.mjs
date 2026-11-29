@@ -9,7 +9,7 @@ function t(name, fn) {
 }
 const SHA = "a".repeat(40);
 const TASK = "cbc-doc-pilot-001";
-const impl = { taskId: TASK, mode: "implement", ref: "refs/heads/master", actor: "founder", founderLogin: "founder" };
+const impl = { taskId: TASK, mode: "implement", ref: "refs/heads/master", actor: "founder", founderLogin: "founder", pilotEnabled: "enabled" };
 const fix = { ...impl, mode: "fix", prNumber: "65", reviewId: "9001", expectedHeadSha: SHA, pilotEnabled: "enabled" };
 const goodPr = {
   state: "open", draft: true,
@@ -201,6 +201,17 @@ t("fixture: injected findings are fenced as data", () => { const f = g.prepareFi
 t("fixture: round 4 refused", () => assert.equal(g.planFixRound([...c1, { message: "f\n\nCBC-Agent-Round: 2\nCBC-Agent-Review: 1" }, { message: "f\n\nCBC-Agent-Round: 3\nCBC-Agent-Review: 2" }], "3", TASK).ok, false));
 t("fixture: duplicate event refused", () => assert.equal(g.planFixRound([...c1, { message: "f\n\nCBC-Agent-Round: 2\nCBC-Agent-Review: 101" }], "101", TASK).ok, false));
 t("fixture: no implementation round refused", () => assert.equal(g.planFixRound([], "101", TASK).ok, false));
+
+// ---- review round 2 findings
+t("inputs: implement refused when the kill switch is off", () => assert.equal(g.validateDispatchInputs({ ...impl, pilotEnabled: undefined }).ok, false));
+t("inputs: implement refused when the kill switch is not 'enabled'", () => assert.equal(g.validateDispatchInputs({ ...impl, pilotEnabled: "true" }).ok, false));
+// The exact comment bodies the run workflow posts: prose first, marker on its own following line.
+const wfBody = (id, round, outcome, lead) => `${lead}\n${g.buildMarker({ reviewId: id, round, outcome })}`;
+for (const [outcome, lead] of [["no_findings", "Agent pilot: review 55 had no usable findings. The loop ends here."], ["no_change", "Agent pilot: round 2 made no change for review 55. The loop ends here."], ["no_change", "Agent pilot: the model job failed in round 2 for review 55. No candidate was published. The loop ends here."]]) {
+  t(`marker: workflow body parses (${lead.slice(13, 40)})`, () => assert.ok(g.parseHandledMarkers([bot(wfBody(55, 2, outcome, lead))], APP).ids.has("55")));
+}
+t("marker: prose before marker on the SAME line still parses", () => assert.ok(g.parseHandledMarkers([bot("The loop ends here. " + mkr(55, 2, "no_change"))], APP).ids.has("55")));
+t("plan: replay after a workflow-format no-change comment is refused", () => assert.equal(g.planFixRound(c1, "55", TASK, g.parseHandledMarkers([bot(wfBody(55, 2, "no_change", "x"))], APP)).ok, false));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

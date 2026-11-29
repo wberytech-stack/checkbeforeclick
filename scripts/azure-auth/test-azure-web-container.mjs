@@ -53,6 +53,8 @@ try {
 
   const root = await request(base, "/");
   check(root.status === 307, "root must redirect to Azure UI");
+  check(root.headers.get("location") === "/azure/welcome",
+    "root redirect must be relative so the bind origin never leaks");
   check(new URL(root.headers.get("location"), base).pathname === "/azure/welcome",
     "root must not redirect to a legacy login or dashboard");
 

@@ -20,9 +20,10 @@ export async function proxy(request: NextRequest) {
   // Do not instantiate a Supabase client or expose old demo routes in this mode.
   if (process.env.CBC_AZURE_ONLY_MODE === "1") {
     const decision = classifyAzureWebPath(pathname);
-    if (decision === "redirect") {
-      return NextResponse.redirect(new URL("/azure/welcome", request.url), 307);
-    }
+    // "/" is redirected by app/page.tsx with a relative Location. Never build an
+    // absolute URL from request.url here: behind the reverse proxy it is the
+    // container bind origin (0.0.0.0:3000), not the public site origin.
+    if (decision === "redirect") return NextResponse.next();
     if (decision === "deny") {
       return new NextResponse("Not Found", {
         status: 404,

@@ -291,3 +291,9 @@ and the tenant's sign-up user-flow configuration. None was touched.
 
 - Web Risk API key moved from the request URL query string to the `x-goog-api-key` header (AGENTS.md section 11: no secrets in URLs). The offline test now asserts the key is absent from the URL and present only in the header.
 - `canonicalPublicUrl` now enforces the 2048-character limit on the serialized canonical URL, so inputs that expand under percent-encoding (e.g. 400 × "é") are rejected with 400 before any database write instead of being accepted and later failing in the worker/read path. Regression tests added (U05a, C30a).
+
+### 2026-11-29: root redirect origin (Codex P1 on db2cd2c) and lazy legacy import
+
+- In Azure-only mode the proxy no longer builds an absolute redirect from `request.url` (the container bind origin, e.g. `0.0.0.0:3000`, behind the reverse proxy). `/` falls through to `app/page.tsx`, which issues a relative `Location: /azure/welcome`. A relative `Location` returned directly from the proxy is rejected by Next's adapter (ERR_INVALID_URL), so the page handles it. Verified on a real standalone server including a hostile `Host` header.
+- Container smoke and standalone-origin tests now require the root `Location` to be exactly `/azure/welcome`. These two Docker-based tests were not run in the sandbox; CI runs them.
+- `@supabase/ssr` is loaded lazily and only in legacy mode.

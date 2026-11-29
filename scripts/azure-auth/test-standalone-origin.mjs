@@ -90,6 +90,11 @@ async function main() {
     assert.equal(res.headers.get("location"), PUBLIC + "/azure");
     assert.ok(res.headers.getSetCookie().some((c) => c.startsWith("__Host-cbc-session=;")), "session cookie not cleared");
   });
+  await check("O1b root redirect is relative and never exposes the bind origin, even with hostile headers", async () => {
+    const res = await req("/", { headers: { ...proxied, host: "evil.example", "x-forwarded-host": "evil.example" } });
+    assert.equal(res.status, 307);
+    assert.equal(res.headers.get("location"), "/azure/welcome");
+  });
   await check("O2 hostile Host / X-Forwarded-* / Forwarded cannot change the logout redirect", async () => {
     const res = await req("/auth/azure/logout", { method: "POST", headers: { ...hostile, origin: PUBLIC, "sec-fetch-site": "same-origin" } });
     assert.equal(res.status, 303);

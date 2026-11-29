@@ -24,6 +24,7 @@ const MARK = 'public.app_mark_scan_processing(uuid)';
 const EXPIRE_TENANT = 'public.app_expire_stale_scans(integer)';
 const EXPIRE_BATCH = 'public.app_expire_stale_scans_batch(integer,integer)';
 const EXPIRE_INTERNAL = 'public.app_expire_stale_scans_internal(uuid,integer,integer)';
+const RELEASE = 'public.app_release_scan_job(uuid,uuid)';
 const BUDGET = 'public.app_provider_budget_reserve(text,integer,integer,integer)';
 
 const ROLE_SQL = `SELECT current_user AS role, r.rolsuper, r.rolcreatedb,
@@ -94,7 +95,7 @@ export async function verifyAzureRuntimeRoles(appDb, workerDb) {
   }
   await functionPrivilege(appDb, EXPIRE_TENANT, true);
   await functionPrivilege(workerDb, EXPIRE_TENANT, false);
-  for (const f of [EXPIRE_BATCH, BUDGET]) {
+  for (const f of [EXPIRE_BATCH, BUDGET, RELEASE]) {
     await functionPrivilege(workerDb, f, true);
     await functionPrivilege(appDb, f, false);
   }

@@ -50,6 +50,8 @@ jobs:
       - name: Gate 008A provider-neutral Azure scan worker (offline)
         run: node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/azure-data/test-azure-scan-worker.ts
 
+      - name: Worker concurrency, budget, expiry and config controls (offline mocks)
+        run: node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/azure-data/test-azure-worker-controls.ts
 
       - name: Azure URL reputation processor (offline, no network)
         run: node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/azure-data/test-azure-url-processor.ts
@@ -73,7 +75,7 @@ jobs:
 
       # Gate 008D: same suites with a NON-superuser, non-BYPASSRLS migration owner (member of azure_pg_admin with
       # CREATEDB/CREATEROLE), matching Azure Database for PostgreSQL. A superuser owner could hide permission issues.
-      - name: Gate 008D migrations 001-010 and all DB suites with an Azure-like non-superuser owner (disposable)
+      - name: Gate 008D migrations 001-011 and all DB suites with an Azure-like non-superuser owner (disposable)
         env:
           PG_BIN: /usr/lib/postgresql/16/bin
           CBC_TEST_OWNER_MODE: azure-like

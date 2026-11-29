@@ -1,6 +1,7 @@
 // Azure worker runtime boundary. Pure dependency-injected module so the role
 // attestation and fail-closed behavior can be exercised without cloud access.
 import type { DatabaseConfig } from "../db/config";
+import { DEFAULT_WORKER_CONFIG, type WorkerConfig } from "./azureWorkerConfig";
 import type { ScanProcessor, WorkerOptions, WorkerQuery, WorkerSummary } from "./azureScanWorker";
 
 export type WorkerPoolSettings = {
@@ -26,6 +27,7 @@ export type WorkerRuntimeDeps = {
   process: ScanProcessor;
   runBatch: (db: WorkerQuery, process: ScanProcessor, options: WorkerOptions) => Promise<WorkerSummary>;
   onEvent?: WorkerOptions["onEvent"];
+  workerConfig?: WorkerConfig;
 };
 
 export class WorkerRuntimeError extends Error {
@@ -64,12 +66,13 @@ function attested(rows: Record<string, unknown>[]): boolean {
  * deployment side effects. A platform scheduler invokes this explicitly. */
 export async function runAzureWorkerRuntime(deps: WorkerRuntimeDeps): Promise<WorkerSummary> {
   if (!safeConfig(deps.config, deps.identityClientId, deps.webIdentityClientId)) throw new WorkerRuntimeError();
+  const cfg = deps.workerConfig ?? DEFAULT_WORKER_CONFIG;
   let pool: WorkerPool;
   try {
     pool = deps.createPool({
       host: deps.config.host, port: deps.config.port, database: deps.config.database,
       user: "cbc_worker", ssl: deps.config.ssl as WorkerPoolSettings["ssl"],
-      password: deps.tokenProvider, max: 1, idleTimeoutMillis: 1000,
+      password: deps.tokenProvider, max: cfg.concurrency, idleTimeoutMillis: 1000,
       connectionTimeoutMillis: 5000, statement_timeout: 15000,
       application_name: "cbc-azure-worker",
     });
@@ -78,7 +81,9 @@ export async function runAzureWorkerRuntime(deps: WorkerRuntimeDeps): Promise<Wo
     const result = await pool.query(ATTEST_WORKER_ROLE, []);
     if (!result || !Array.isArray(result.rows) || !attested(result.rows)) throw new WorkerRuntimeError();
     return await deps.runBatch(pool, deps.process, {
-      batchSize: 1, leaseSeconds: 120, maxWorkMs: 60000, onEvent: deps.onEvent,
+      batchSize: cfg.batchSize, concurrency: cfg.concurrency, leaseSeconds: cfg.leaseSeconds,
+      maxWorkMs: cfg.maxWorkMs, expireAfterSeconds: cfg.expireAfterSeconds, budget: cfg.budget,
+      onEvent: deps.onEvent,
     });
   } catch {
     // No SQL, credentials, raw inputs, evidence or provider errors cross this boundary.

@@ -22,19 +22,28 @@ export type ScanCompletion = {
   evidenceItems: Record<string, unknown>[];
 };
 export type ScanProcessor = (job: ScanJob) => Promise<ScanCompletion>;
-export type WorkerEvent = "completed" | "lease_lost" | "timeout" | "provider_error" | "storage_error";
+export type WorkerEvent = "completed" | "lease_lost" | "timeout" | "provider_error" | "storage_error" | "budget_denied";
 export type WorkerOptions = {
   batchSize?: number;
   leaseSeconds?: number;
   maxWorkMs?: number;
+  /** Jobs processed at once (bounded 1..4, never above batchSize). Default 1 = sequential. */
+  concurrency?: number;
+  /** Fail outstanding scans older than this many seconds (not under a live lease) before claiming. */
+  expireAfterSeconds?: number;
+  /** Platform-wide provider budget; one unit is reserved per job before any provider call. */
+  budget?: { provider: string; dailyCap: number; monthlyCap: number };
   now?: () => number;
   onEvent?: (event: WorkerEvent) => void;
 };
-export type WorkerSummary = { claimed: number; completed: number; leaseLost: number; failed: number };
+export type WorkerSummary = { claimed: number; completed: number; leaseLost: number; failed: number; budgetDenied?: number; expired?: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const INPUTS = new Set(["url", "domain", "email", "header", "signature", "batch"]);
 const CLAIM = "SELECT * FROM public.app_claim_scan_jobs($1, $2)";
+const EXPIRE = "SELECT public.app_expire_stale_scans_batch($1, 50) AS n";
+const RESERVE = "SELECT public.app_provider_budget_reserve($1, 1, $2, $3) AS ok";
+const RELEASE = "SELECT public.app_release_scan_job($1, $2) AS ok";
 const COMPLETE = "SELECT public.app_complete_scan_job($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb) AS ok";
 const FAIL = "Azure worker storage operation failed";
 
@@ -76,7 +85,7 @@ function emit(options: WorkerOptions, event: WorkerEvent): void {
 }
 
 /**
- * Claims at most 10 committed leases, processes sequentially, and commits each
+ * Claims at most 10 committed leases, processes them with bounded concurrency (default 1), and commits each
  * completion through the lease-token-checked database function. A failed or
  * timed-out provider call is NOT acknowledged; lease expiry enables retry.
  * This is at-least-once, not exactly-once external provider execution.
@@ -87,9 +96,25 @@ export async function runAzureScanWorkerBatch(
   const size = options.batchSize ?? 1;
   const seconds = options.leaseSeconds ?? 120;
   const maxWorkMs = options.maxWorkMs ?? 60000;
+  const concurrency = options.concurrency ?? 1;
+  const expireAfter = options.expireAfterSeconds;
+  const budget = options.budget;
   if (!integerIn(size, 1, 10) || !integerIn(seconds, 30, 600) ||
-    !integerIn(maxWorkMs, 1000, 600000) || maxWorkMs > seconds * 1000 - 5000) {
+    !integerIn(maxWorkMs, 1000, 600000) || maxWorkMs > seconds * 1000 - 5000 ||
+    !integerIn(concurrency, 1, 4) || concurrency > size ||
+    (expireAfter !== undefined && !integerIn(expireAfter, 300, 86400)) ||
+    (budget !== undefined && (!/^[a-z][a-z0-9_]{1,31}$/.test(budget.provider) ||
+      !integerIn(budget.dailyCap, 0, 100000) || !integerIn(budget.monthlyCap, 0, 1000000)))) {
     throw new Error("Invalid worker limits");
+  }
+  let expired = 0;
+  if (expireAfter !== undefined) {
+    // Stale-job recovery must never block claiming new work; failures are observable but non-fatal.
+    try {
+      const r = await db.query(EXPIRE, [expireAfter]);
+      const n = Number(r?.rows?.[0]?.n);
+      if (Number.isSafeInteger(n) && n >= 0) expired = n;
+    } catch { emit(options, "storage_error"); }
   }
   let rows: Record<string, unknown>[];
   try {
@@ -111,7 +136,11 @@ export async function runAzureScanWorkerBatch(
     ids.add(row.o_scan_id);
   }
   const summary: WorkerSummary = { claimed: rows.length, completed: 0, leaseLost: 0, failed: 0 };
-  for (const row of rows) {
+  if (expired > 0) summary.expired = expired; // optional fields appear only when non-zero
+  let budgetClosed = false;
+  type Parsed = { scanId: string; token: string; inputType: ScanJob["inputType"]; rawInput: string; deadline: number };
+  // Validate EVERY claim before any provider call or budget reservation.
+  const jobs: Parsed[] = rows.map(row => {
     const { o_scan_id: scanId, o_lease_token: token, o_input_type: inputType,
       o_raw_input: rawInput, o_attempt_count: attemptCount, o_leased_until: until } = row;
     const deadline = leaseDate(until);
@@ -123,22 +152,48 @@ export async function runAzureScanWorkerBatch(
       emit(options, "storage_error");
       throw new WorkerStorageError();
     }
+    return { scanId, token, inputType: inputType as ScanJob["inputType"], rawInput, deadline };
+  });
+  async function release(job: Parsed): Promise<void> {
+    try { await db.query(RELEASE, [job.scanId, job.token]); } catch { emit(options, "storage_error"); }
+  }
+  async function handle(job: Parsed): Promise<void> {
+    const { scanId, token, inputType, rawInput, deadline } = job;
     // Five seconds of safety margin for completion SQL and clock skew.
     const remaining = deadline - (options.now?.() ?? Date.now()) - 5000;
-    if (remaining < 1000) { summary.failed++; emit(options, "lease_lost"); continue; }
+    if (remaining < 1000) { summary.failed++; emit(options, "lease_lost"); return; }
+    if (budget) {
+      // Reserve one platform-wide provider unit BEFORE any provider call. Denial (or a budget storage
+      // failure) returns the job to the queue with its attempt refunded; it is never failed or guessed safe.
+      let allowed = false;
+      if (!budgetClosed) {
+        try {
+          const r = await db.query(RESERVE, [budget.provider, budget.dailyCap, budget.monthlyCap]);
+          if (!r || !Array.isArray(r.rows) || r.rows.length !== 1 || typeof r.rows[0]?.ok !== "boolean") throw new Error("Invalid budget result");
+          allowed = r.rows[0].ok;
+        } catch { emit(options, "storage_error"); }
+      }
+      if (!allowed) {
+        budgetClosed = true;
+        summary.budgetDenied = (summary.budgetDenied ?? 0) + 1;
+        emit(options, "budget_denied");
+        await release(job);
+        return;
+      }
+    }
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let completion: ScanCompletion;
     try {
       completion = await Promise.race([
-        process({ scanId, inputType: inputType as ScanJob["inputType"], rawInput, signal: controller.signal }),
+        process({ scanId, inputType, rawInput, signal: controller.signal }),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => { controller.abort(); reject(new WorkTimeoutError()); }, Math.min(remaining, maxWorkMs));
         }),
       ]);
       const [fields, vendors, evidence] = validateCompletion(completion);
       if (deadline - (options.now?.() ?? Date.now()) < 5000) {
-        summary.failed++; emit(options, "lease_lost"); continue;
+        summary.failed++; emit(options, "lease_lost"); return;
       }
       try {
         const result = await db.query(COMPLETE, [scanId, token, ...fields, vendors, evidence]);
@@ -157,5 +212,10 @@ export async function runAzureScanWorkerBatch(
       controller.abort();
     }
   }
+  // Bounded concurrency: `concurrency` runners drain a shared cursor. handle() never throws.
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, async () => {
+    while (next < jobs.length) await handle(jobs[next++]);
+  }));
   return summary;
 }

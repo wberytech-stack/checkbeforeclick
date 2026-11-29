@@ -4,12 +4,13 @@
 import { Pool } from "pg";
 import { parseDatabaseConfig } from "../db/config";
 import { createManagedIdentityTokenProvider } from "../db/entraToken";
-import { runAzureScanWorkerBatch, type ScanProcessor, type WorkerSummary } from "./azureScanWorker";
+import { runAzureScanWorkerBatch, type ScanProcessor, type WorkerEvent, type WorkerSummary } from "./azureScanWorker";
+import { parseWorkerConfig } from "./azureWorkerConfig";
 import { runAzureWorkerRuntime, WorkerRuntimeError, type WorkerPoolSettings } from "./azureWorkerRuntime";
 
 export async function runAzureWorkerJob(
   processScan: ScanProcessor,
-  onEvent?: (event: "completed" | "lease_lost" | "timeout" | "provider_error" | "storage_error") => void,
+  onEvent?: (event: WorkerEvent) => void,
 ): Promise<WorkerSummary> {
   const env = process.env;
   // Dedicated settings are mandatory. No implicit fallback to CBC_DATABASE_URL,
@@ -30,6 +31,7 @@ export async function runAzureWorkerJob(
       webIdentityClientId: env.AZURE_CLIENT_ID,
       tokenProvider,
       createPool: (settings: WorkerPoolSettings) => new Pool(settings),
+      workerConfig: parseWorkerConfig(env),
       process: processScan, runBatch: runAzureScanWorkerBatch, onEvent,
     });
   } catch {

@@ -137,6 +137,21 @@ try {
     assert.equal(await code(() => worker.query("SELECT * FROM public.provider_budget_usage")), "42501");
     assert.equal(await code(() => app.query("SELECT * FROM public.provider_budget_usage")), "42501");
   });
+  await check("R01 release is lease-bound, refunds the attempt, returns the job to ready and rejects stale/foreign tokens", async () => {
+    const who = await signIn("release-x");
+    const id = await create(who, "https://example.org/rel");
+    const job = (await worker.query("SELECT * FROM public.app_claim_scan_jobs(10,120)")).rows.find(r => r.o_scan_id === id);
+    assert.ok(job); assert.equal(job.o_attempt_count, 1);
+    const bad = (await worker.query("SELECT public.app_release_scan_job($1,$2) AS ok", [id, "00000000-0000-0000-0000-000000000001"])).rows[0].ok;
+    assert.equal(bad, false);
+    assert.equal((await worker.query("SELECT public.app_release_scan_job($1,$2) AS ok", [id, job.o_lease_token])).rows[0].ok, true);
+    assert.equal((await worker.query("SELECT public.app_release_scan_job($1,$2) AS ok", [id, job.o_lease_token])).rows[0].ok, false);
+    const row = (await owner.query("SELECT state, attempt_count, lease_token FROM public.scan_job_outbox WHERE scan_id=$1", [id])).rows[0];
+    assert.deepEqual(row, { state: "ready", attempt_count: 0, lease_token: null });
+    assert.equal(await code(() => app.query("SELECT public.app_release_scan_job($1,$2)", [id, job.o_lease_token])), "42501");
+    const again = (await worker.query("SELECT * FROM public.app_claim_scan_jobs(10,120)")).rows.find(r => r.o_scan_id === id);
+    assert.ok(again, "released job is claimable again");
+  });
   console.log("\n=== Migration 011 (real PostgreSQL): " + passed + " passed, " + failed + " failed ===");
   if (failed) process.exitCode = 1;
 } finally {

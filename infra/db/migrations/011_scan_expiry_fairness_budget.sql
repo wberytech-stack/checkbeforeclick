@@ -247,6 +247,30 @@ BEGIN
 END;
 $function$;
 
+-- Lease-bound release: when the platform budget denies a call, the job returns to 'ready' and the
+-- claim's attempt is refunded, so a budget outage can never burn the eight-attempt retry allowance.
+CREATE FUNCTION public.app_release_scan_job(p_scan_id uuid, p_lease_token uuid)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  v_rows integer;
+BEGIN
+  IF p_scan_id IS NULL OR p_lease_token IS NULL THEN RETURN false; END IF;
+  UPDATE public.scan_job_outbox j
+     SET state = 'ready', lease_token = NULL, leased_until = NULL,
+         attempt_count = GREATEST(j.attempt_count - 1, 0),
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE j.scan_id = p_scan_id AND j.lease_token = p_lease_token
+     AND j.state = 'leased' AND j.leased_until > pg_catalog.clock_timestamp();
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows = 1;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.app_release_scan_job(uuid, uuid) FROM PUBLIC, cbc_app;
+GRANT EXECUTE ON FUNCTION public.app_release_scan_job(uuid, uuid) TO cbc_worker;
 REVOKE ALL ON FUNCTION public.app_expire_stale_scans_internal(uuid, integer, integer) FROM PUBLIC, cbc_app, cbc_worker;
 REVOKE ALL ON FUNCTION public.app_expire_stale_scans(integer) FROM PUBLIC, cbc_worker;
 REVOKE ALL ON FUNCTION public.app_expire_stale_scans_batch(integer, integer) FROM PUBLIC, cbc_app;

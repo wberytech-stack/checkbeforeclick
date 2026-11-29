@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Activity, FileSearch, History, LayoutDashboard, LogIn, LogOut, Monitor, Moon, RefreshCw, ScanSearch, Search, ShieldCheck, Sun } from "lucide-react";
 import { AzureFooter } from "./AzureFooter";
 import { nextAuthState, sessionJustEnded, type AzureAuthState } from "../../src/client/azureSessionUi";
-import { AZURE_THEME_STORAGE_KEY, parseAzureThemePreference, resolveAzureDarkTheme, type AzureThemePreference } from "../../src/client/azureTheme";
+import { useAzureTheme } from "../../src/client/useAzureTheme";
 import {
   type AzureScanView,
   parseScanCreated,
@@ -36,8 +36,7 @@ export default function AzureScanPage() {
   const authRef = useRef<AzureAuthState>("checking");
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
-  const [theme, setTheme] = useState<AzureThemePreference>("system");
-  const [systemDark, setSystemDark] = useState(false);
+  const { preference: theme, isDark, choose: chooseTheme } = useAzureTheme();
   const [refreshKey, setRefreshKey] = useState(0);
   const [history, setHistory] = useState<AzureHistoryView | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -64,27 +63,7 @@ export default function AzureScanPage() {
     }
   }, []);
 
-  useEffect(() => {
-    try {
-      setTheme(parseAzureThemePreference(window.localStorage.getItem(AZURE_THEME_STORAGE_KEY)));
-    } catch {
-      // Browsers may block local storage; the system theme still works.
-    }
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    setSystemDark(media.matches);
-    const onSystemThemeChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
-    media.addEventListener("change", onSystemThemeChange);
-    return () => media.removeEventListener("change", onSystemThemeChange);
-  }, []);
 
-  function chooseTheme(next: AzureThemePreference) {
-    setTheme(next);
-    try {
-      window.localStorage.setItem(AZURE_THEME_STORAGE_KEY, next);
-    } catch {
-      // Theme remains usable for this visit even when persistence is blocked.
-    }
-  }
 
   useEffect(() => {
     if (!scanId) return;
@@ -267,7 +246,6 @@ export default function AzureScanPage() {
   }
 
   const presentation = scan ? scanPresentation(scan.scan) : null;
-  const isDark = resolveAzureDarkTheme(theme, systemDark);
   const isDangerous = scan?.scan.verdict === "dangerous" && scan.scan.status === "complete";
   const recentScans = history?.scans ?? [];
   const selectedHistory = recentScans.find((item) => item.id === scanId);
@@ -305,6 +283,11 @@ export default function AzureScanPage() {
                   </button>
                 ))}
               </div>
+              {authState === "checking" && (
+              <noscript>
+                <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold">Sign in</a>
+              </noscript>
+              )}
               {authState !== "signed_in" && authState !== "checking" && (
               <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:hover:bg-slate-700">
                 <LogIn size={15} aria-hidden="true" /> Sign in

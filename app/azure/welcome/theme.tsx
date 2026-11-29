@@ -1,42 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
-import {
-  AZURE_THEME_STORAGE_KEY,
-  parseAzureThemePreference,
-  resolveAzureDarkTheme,
-  type AzureThemePreference,
-} from "../../../src/client/azureTheme";
+import { useAzureTheme } from "../../../src/client/useAzureTheme";
 
 /** Keep page metadata server-rendered while sharing the Security Center's preference. */
 export function AzureWelcomeTheme({ children }: { children: ReactNode }) {
-  const [preference, setPreference] = useState<AzureThemePreference>("system");
-  const [systemDark, setSystemDark] = useState(false);
-
-  useEffect(() => {
-    try {
-      setPreference(parseAzureThemePreference(window.localStorage.getItem(AZURE_THEME_STORAGE_KEY)));
-    } catch {
-      // Private browsing may disable storage.
-    }
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    setSystemDark(media.matches);
-    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-
-  function chooseTheme(next: AzureThemePreference) {
-    setPreference(next);
-    try {
-      window.localStorage.setItem(AZURE_THEME_STORAGE_KEY, next);
-    } catch {
-      // Keep the selected preference for this visit.
-    }
-  }
-
-  const isDark = resolveAzureDarkTheme(preference, systemDark);
+  const { preference, isDark, choose: chooseTheme } = useAzureTheme();
   return (
     <div className={isDark ? "dark" : ""}>
       <div className="min-h-screen bg-[#f3f6fa] text-slate-900 transition-colors dark:bg-[#080f1c] dark:text-slate-100">

@@ -10,7 +10,7 @@ import {
 } from "../auth/azureTenantSession";
 import { parseAzureRuntimeConfig, type AzureRuntimeEnvironment } from "../auth/azureRuntimeConfig";
 import { canonicalPublicUrl } from "../workers/azureUrlProcessor";
-import { ADMISSION_COUNT_SQL, ADMISSION_LOCK_SQL, decideAdmission } from "./azureScanAdmission";
+import { ADMISSION_COUNT_SQL, ADMISSION_LOCK_SQL, EXPIRE_STALE_SQL, SCAN_EXPIRY_SECONDS, decideAdmission } from "./azureScanAdmission";
 
 export type AzureScanCreateDependencies = AzureTenantSessionDependencies & {
   env: AzureRuntimeEnvironment;
@@ -135,6 +135,7 @@ export async function runAzureScanCreateRoute(
         // Admission control: serialize per organization, then enforce tenant limits
         // BEFORE a durable scan and outbox job exist. Fails closed on malformed output.
         await client.query(ADMISSION_LOCK_SQL, [session.organizationId]);
+        await client.query(EXPIRE_STALE_SQL, [SCAN_EXPIRY_SECONDS]);
         const counts = await client.query(ADMISSION_COUNT_SQL, [session.organizationId, session.userId]);
         if (counts.rows.length !== 1) throw new Error("Invalid admission result");
         const admission = decideAdmission(counts.rows[0]);

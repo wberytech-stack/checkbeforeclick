@@ -5,10 +5,12 @@
  * are RLS-filtered and the organization id comes from the database-derived session,
  * never from the browser. A transaction-scoped advisory lock serializes admission per
  * organization so concurrent requests cannot all pass the check and exceed a limit.
- * No schema change is needed (no migration): only existing columns are read.
+ * Migration 011 supplies app_expire_stale_scans, run under the same lock BEFORE counting.
  *
- * Limits are deliberately conservative defaults for the first customer release and are
- * constants so they are reviewed in code. All counts share one 1-hour window.
+ * The outstanding-scan cap is AGE-INDEPENDENT: a pending/processing scan holds a slot until the
+ * worker completes it or it is expired (SCAN_EXPIRY_SECONDS, explicit "unknown" failure, never "safe").
+ * The rate windows (per user per minute, per organization per hour) are separate and time-based.
+ * Limits are deliberately conservative defaults and are constants so they are reviewed in code.
  */
 import "server-only";
 
@@ -26,10 +28,12 @@ export const ADMISSION_LIMITS = {
   perOrganizationPerHour: 60,
 } as const;
 
-/** Window shared by every count below. A pending scan only stops counting when it completes/fails
- * or when it is older than this; the outbox reconciler fails exhausted jobs, so a scan still
- * pending after an hour means the worker is not running. */
+/** Window for the per-organization hourly rate limit. */
 export const ADMISSION_WINDOW_SECONDS = 3600;
+/** An outstanding scan older than this (and not under a live worker lease) is failed as "unknown"
+ * by app_expire_stale_scans, freeing its slot. Stale-job recovery, not a counting window. */
+export const SCAN_EXPIRY_SECONDS = 3600;
+export const EXPIRE_STALE_SQL = "SELECT public.app_expire_stale_scans($1::integer) AS expired";
 export const USER_WINDOW_SECONDS = 60;
 /** Active-cap 429s clear when the worker completes scans, not on a timer: hint at one worker cadence. */
 export const QUEUE_RETRY_HINT_SECONDS = 300;
@@ -39,16 +43,22 @@ export const ADMISSION_LOCK_SQL =
 
 // $1 organization id, $2 user id (both from the DB-derived session). Marker: scan_admission_counts.
 export const ADMISSION_COUNT_SQL = `/* scan_admission_counts */
-SELECT
-  count(*) FILTER (WHERE status IN ('pending', 'processing')) AS active,
-  count(*) FILTER (WHERE user_id = $2::uuid AND created_at > now() - interval '1 minute') AS user_minute,
-  count(*) AS org_hour,
-  extract(epoch FROM now() - min(created_at) FILTER (WHERE user_id = $2::uuid AND created_at > now() - interval '1 minute'))::float8 AS user_oldest_age,
-  extract(epoch FROM now() - min(created_at))::float8 AS org_oldest_age
-FROM public.scans
-WHERE organization_id = $1::uuid
-  AND input_type = 'url'
-  AND created_at > now() - interval '1 hour'`;
+WITH outstanding AS (
+  SELECT count(*) AS active,
+         extract(epoch FROM now() - min(created_at))::float8 AS active_oldest_age
+  FROM public.scans
+  WHERE organization_id = $1::uuid AND status IN ('pending', 'processing')
+), recent AS (
+  SELECT
+    count(*) FILTER (WHERE user_id = $2::uuid AND created_at > now() - interval '1 minute') AS user_minute,
+    count(*) AS org_hour,
+    extract(epoch FROM now() - min(created_at) FILTER (WHERE user_id = $2::uuid AND created_at > now() - interval '1 minute'))::float8 AS user_oldest_age,
+    extract(epoch FROM now() - min(created_at))::float8 AS org_oldest_age
+  FROM public.scans
+  WHERE organization_id = $1::uuid AND input_type = 'url' AND created_at > now() - interval '1 hour'
+)
+SELECT o.active, o.active_oldest_age, r.user_minute, r.org_hour, r.user_oldest_age, r.org_oldest_age
+FROM outstanding o CROSS JOIN recent r`;
 
 export type AdmissionDecision = { admit: true } | { admit: false; retryAfterSeconds: number };
 
@@ -78,10 +88,13 @@ export function decideAdmission(row: unknown): AdmissionDecision {
   if (!row || typeof row !== "object") throw new Error("Invalid admission result");
   const r = row as Record<string, unknown>;
   const active = count(r.active), userMinute = count(r.user_minute), orgHour = count(r.org_hour);
-  const userOldest = age(r.user_oldest_age), orgOldest = age(r.org_oldest_age);
+  const userOldest = age(r.user_oldest_age), orgOldest = age(r.org_oldest_age), activeOldest = age(r.active_oldest_age);
   const waits: number[] = [];
   if (userMinute >= ADMISSION_LIMITS.perUserPerMinute) waits.push(untilExpiry(USER_WINDOW_SECONDS, userOldest));
-  if (active >= ADMISSION_LIMITS.activePerOrganization) waits.push(QUEUE_RETRY_HINT_SECONDS);
+  // The queue usually drains sooner than expiry, so the hint caps the wait; but never advise a retry
+  // later than the moment the oldest outstanding scan is force-expired and frees its slot.
+  if (active >= ADMISSION_LIMITS.activePerOrganization)
+    waits.push(Math.min(QUEUE_RETRY_HINT_SECONDS, untilExpiry(SCAN_EXPIRY_SECONDS, activeOldest)));
   if (orgHour >= ADMISSION_LIMITS.perOrganizationPerHour) waits.push(untilExpiry(ADMISSION_WINDOW_SECONDS, orgOldest));
   return waits.length ? { admit: false, retryAfterSeconds: Math.max(...waits) } : { admit: true };
 }

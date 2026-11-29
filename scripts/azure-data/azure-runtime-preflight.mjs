@@ -8,11 +8,11 @@ import { pathToFileURL } from 'node:url';
 const TABLES = [
   'organizations', 'users', 'memberships', 'scans', 'vendor_results',
   'evidence_items', 'audit_log', 'scan_feedback', 'watchlist', 'alerts',
-  'user_identities', 'trusted_identity_issuers', 'auth_sessions', 'scan_job_outbox',
+  'user_identities', 'trusted_identity_issuers', 'auth_sessions', 'scan_job_outbox', 'provider_budget_usage',
 ];
 const PROTECTED_WRITES = [
   'organizations', 'scans', 'vendor_results', 'evidence_items',
-  'audit_log', 'trusted_identity_issuers', 'auth_sessions', 'scan_job_outbox',
+  'audit_log', 'trusted_identity_issuers', 'auth_sessions', 'scan_job_outbox', 'provider_budget_usage',
 ];
 const SCAN_CREATE = 'public.app_create_scan(text,text)';
 const SIGN_IN = 'public.app_sign_in(text,text,text,text)';
@@ -21,6 +21,10 @@ const CLAIM = 'public.app_claim_scan_jobs(integer,integer)';
 const COMPLETE = 'public.app_complete_scan_job(uuid,uuid,text,text,integer,integer,text,text,integer,jsonb,jsonb)';
 const ACK = 'public.app_ack_scan_job(uuid,uuid)';
 const MARK = 'public.app_mark_scan_processing(uuid)';
+const EXPIRE_TENANT = 'public.app_expire_stale_scans(integer)';
+const EXPIRE_BATCH = 'public.app_expire_stale_scans_batch(integer,integer)';
+const EXPIRE_INTERNAL = 'public.app_expire_stale_scans_internal(uuid,integer,integer)';
+const BUDGET = 'public.app_provider_budget_reserve(text,integer,integer,integer)';
 
 const ROLE_SQL = `SELECT current_user AS role, r.rolsuper, r.rolcreatedb,
  r.rolcreaterole, r.rolbypassrls, r.rolinherit,
@@ -88,6 +92,14 @@ export async function verifyAzureRuntimeRoles(appDb, workerDb) {
     await functionPrivilege(appDb, f, true);
     await functionPrivilege(workerDb, f, false);
   }
+  await functionPrivilege(appDb, EXPIRE_TENANT, true);
+  await functionPrivilege(workerDb, EXPIRE_TENANT, false);
+  for (const f of [EXPIRE_BATCH, BUDGET]) {
+    await functionPrivilege(workerDb, f, true);
+    await functionPrivilege(appDb, f, false);
+  }
+  await functionPrivilege(appDb, EXPIRE_INTERNAL, false);
+  await functionPrivilege(workerDb, EXPIRE_INTERNAL, false);
   for (const f of [CLAIM, COMPLETE]) {
     await functionPrivilege(workerDb, f, true);
     await functionPrivilege(appDb, f, false);

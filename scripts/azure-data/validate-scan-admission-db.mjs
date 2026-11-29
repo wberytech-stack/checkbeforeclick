@@ -77,13 +77,17 @@ try {
   check("D04a pending scans 30 minutes old still hold the queue cap (no 15-minute escape hatch)", () => {
     assert.equal(backed.status, 429); assert.equal(backed.headers.get("retry-after"), "300");
   });
-  // Pending scans older than the active window stop counting (worker outage must not lock a tenant out forever).
+  // Outstanding scans past SCAN_EXPIRY_SECONDS are explicitly failed ("unknown") by stale recovery, which frees the slot
+  // (worker outage must not lock a tenant out forever); the cap itself is age-independent.
   // The integrity trigger makes created_at immutable for every runtime path; only this disposable-cluster owner ages rows.
   await owner.query("ALTER TABLE public.scans DISABLE TRIGGER USER");
   await owner.query("UPDATE public.scans SET created_at = now() - interval '2 hours' WHERE organization_id=$1", [a.org]);
   await owner.query("ALTER TABLE public.scans ENABLE TRIGGER USER");
   const after = await submit(a.cookie, 99);
-  check("D05 pending scans older than the one-hour window (worker outage) no longer block the tenant", () => assert.equal(after.status, 201));
+  const expired = await owner.query("SELECT count(*)::int AS n FROM public.scans WHERE organization_id=$1 AND status='failed' AND verdict='unknown'", [a.org]);
+  check("D05 scans past expiry (worker outage) are failed as unknown and no longer block the tenant", () => {
+    assert.equal(after.status, 201); assert.equal(expired.rows[0].n, cap);
+  });
   console.log("\n=== Azure tenant scan admission (real PostgreSQL): " + passed + " passed ===");
 } finally {
   await Promise.all([app.end(), owner.end().catch(() => {})]);

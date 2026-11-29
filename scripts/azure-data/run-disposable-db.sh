@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate 008A - disposable PostgreSQL 16 validation of migrations 001-010 and the Azure data-plane code.
+# Gate 008A - disposable PostgreSQL 16 validation of migrations 001-011 and the Azure data-plane code.
 #
 # Creates a throwaway cluster in a temporary directory, listening ONLY on 127.0.0.1 (no Unix socket outside
 # the temp directory), with random one-time passwords. Applies the migrations as the cluster owner, creates
@@ -108,6 +108,11 @@ node scripts/azure-data/validate-worker-completion-db.mjs
 echo "apply 010_outbox_composite_fk.sql"
 PGPASSWORD="$OWNER_PW" PGOPTIONS="-c client_min_messages=warning" "${PSQL[@]}" -d cbc_test -f "$ROOT/infra/db/migrations/010_outbox_composite_fk.sql"
 node scripts/azure-data/validate-outbox-composite-fk-db.mjs
+
+# 011: age-independent stale-scan expiry, tenant-fair claiming, platform provider budget.
+echo "apply 011_scan_expiry_fairness_budget.sql"
+PGPASSWORD="$OWNER_PW" PGOPTIONS="-c client_min_messages=warning" "${PSQL[@]}" -d cbc_test -f "$ROOT/infra/db/migrations/011_scan_expiry_fairness_budget.sql"
+node scripts/azure-data/validate-expiry-fairness-budget-db.mjs
 
 # Read-only release preflight: verify final schema RLS, web/worker separation,
 # protected table grants and the exact allowed/retired function surfaces.

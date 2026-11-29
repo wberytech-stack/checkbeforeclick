@@ -29,7 +29,7 @@ type Options = {
   contentType?: string; contentLength?: string; contentEncoding?: string;
   env?: Record<string, string | undefined>;
   sessions?: Record<string, unknown>[]; create?: Record<string, unknown>[];
-  contextOrg?: string; fail?: "session" | "context" | "create" | "commit" | "admission";
+  contextOrg?: string; fail?: "session" | "context" | "create" | "commit" | "admission" | "expire";
   counts?: Record<string, unknown>[];
 };
 function fixture(options: Options = {}) {
@@ -68,6 +68,11 @@ function fixture(options: Options = {}) {
               events.push("lock");
               if (options.fail === "admission") throw new Error("SQL password=SECRET");
               return { rows: [{}] };
+            }
+            if (sql.includes("app_expire_stale_scans")) {
+              events.push("expire");
+              if (options.fail === "expire") throw new Error("SQL password=SECRET");
+              return { rows: [{ expired: 0 }] };
             }
             if (sql.includes("scan_admission_counts")) {
               events.push("admission");
@@ -110,18 +115,18 @@ async function status(f: ReturnType<typeof fixture>, code: number) {
 await check("C01 committed tenant-scoped scan creation returns only id and pending", async () => {
   const f = fixture(); const response = await status(f, 201);
   assert.deepEqual(await response.json(), { id: SCAN, status: "pending" });
-  assert.deepEqual(f.events, ["BEGIN", "session", "context", "lock", "admission", "create", "COMMIT"]);
+  assert.deepEqual(f.events, ["BEGIN", "session", "context", "lock", "expire", "admission", "create", "COMMIT"]);
   assert.deepEqual(f.calls[0].values, [digest]);
   assert.deepEqual(f.calls[1].values, [USER, ORG]);
-  assert.deepEqual(f.calls[4].values, ["url", "https://example.org/"]);
-  assert.equal(f.calls[4].sql, "SELECT public.app_create_scan($1::text, $2::text) AS id");
+  assert.deepEqual(f.calls[5].values, ["url", "https://example.org/"]);
+  assert.equal(f.calls[5].sql, "SELECT public.app_create_scan($1::text, $2::text) AS id");
   assert.ok(!JSON.stringify(f.calls).includes(token));
 });
 await check("C02 browser-supplied tenant and role cannot select a tenant", async () => {
   const f = fixture({ url: ORIGIN + "/api/azure/scans", body: JSON.stringify({ input_type: "url", raw_input: "https://example.org/?tenant=" + FOREIGN }) });
   await status(f, 201);
   assert.deepEqual(f.calls[1].values, [USER, ORG]);
-  assert.deepEqual(f.calls[4].values, ["url", "https://example.org/?tenant=" + FOREIGN]);
+  assert.deepEqual(f.calls[5].values, ["url", "https://example.org/?tenant=" + FOREIGN]);
 });
 await check("C03 missing cookie denies before SQL", async () => {
   const f = fixture({ cookie: "" }); await status(f, 401); assert.deepEqual(f.events, []);
@@ -168,7 +173,7 @@ await check("C10 nested JSON and non-string values rejected", async () => {
 });
 await check("C11 order-independent valid JSON with whitespace accepted", async () => {
   const f = fixture({ body: ' { "raw_input" : "https://example.org/a", "input_type" : "url" } ' });
-  await status(f, 201); assert.deepEqual(f.calls[4].values, ["url", "https://example.org/a"]);
+  await status(f, 201); assert.deepEqual(f.calls[5].values, ["url", "https://example.org/a"]);
 });
 await check("C12 invalid scan types, blank and NUL rejected", async () => {
   for (const [input_type, raw_input] of [["pdf", "x"], ["url", "  "], ["url", "a\0b"]]) {
@@ -250,7 +255,7 @@ await check("C28 hostile raw input is bound data, not SQL", async () => {
   const attack = "https://example.org/?q=%27%3B%20DROP%20TABLE%20scans%3B--";
   const f = fixture({ body: JSON.stringify({ input_type: "url", raw_input: attack }) });
   const r = await status(f, 201);
-  assert.deepEqual(f.calls[4].values, ["url", attack]);
+  assert.deepEqual(f.calls[5].values, ["url", attack]);
   assert.ok(!(await r.text()).includes(attack));
 });
 await check("C29 unsupported input types cannot create unprocessable outbox jobs", async () => {
@@ -277,13 +282,18 @@ await check("C40 admission lock and counts use only DB-derived tenant and user, 
   const f = fixture(); await status(f, 201);
   assert.deepEqual(f.calls[2].values, [ORG]);
   assert.match(f.calls[2].sql, /pg_advisory_xact_lock/);
-  assert.deepEqual(f.calls[3].values, [ORG, USER]);
-  assert.match(f.calls[3].sql, /organization_id = \$1::uuid/);
-  assert.ok(!JSON.stringify(f.calls[3].values).includes(FOREIGN));
+  assert.deepEqual(f.calls[3].values, [3600]);
+  assert.equal(f.calls[3].sql, "SELECT public.app_expire_stale_scans($1::integer) AS expired");
+  assert.deepEqual(f.calls[4].values, [ORG, USER]);
+  assert.match(f.calls[4].sql, /organization_id = \$1::uuid/);
+  assert.ok(!JSON.stringify(f.calls[4].values).includes(FOREIGN));
+  assert.ok(!/status IN \('pending', 'processing'\)[^)]*created_at/.test(f.calls[4].sql.split("recent")[0]), "outstanding count must not be age-bounded");
 });
 for (const [name, counts, retry] of [
   ["C41 per-user rate limit (oldest counted scan is 20 s old)", { active: "0", user_minute: "10", org_hour: "10", user_oldest_age: 20, org_oldest_age: 20 }, "40"],
   ["C42 organization queue-depth limit (hint = one worker cadence)", { active: "10", user_minute: "0", org_hour: "10", user_oldest_age: null, org_oldest_age: 500 }, "300"],
+  ["C42a oldest outstanding scan expires in 100 s: wait for that, not the full hint", { active: "10", active_oldest_age: 3500, user_minute: "0", org_hour: "10", user_oldest_age: null, org_oldest_age: 500 }, "100"],
+  ["C42b outstanding scan already past expiry (expiry will free it): minimum 1 s", { active: "10", active_oldest_age: 9000, user_minute: "0", org_hour: "10", user_oldest_age: null, org_oldest_age: 500 }, "1"],
   ["C43 organization hourly limit (oldest counted scan is 10 min old)", { active: "0", user_minute: "0", org_hour: "60", user_oldest_age: null, org_oldest_age: 600 }, "3000"],
   ["C43a several limits: the LONGEST wait wins, never an immediate second 429", { active: "10", user_minute: "10", org_hour: "60", user_oldest_age: 10, org_oldest_age: 3000 }, "600"],
   ["C43b Retry-After is never 0 even at the window edge", { active: "0", user_minute: "10", org_hour: "10", user_oldest_age: 59.99, org_oldest_age: 59.99 }, "1"],
@@ -311,6 +321,10 @@ await check("C45 malformed or missing admission counts fail closed with 503", as
     assert.ok(!f.events.includes("create")); assert.equal(f.events.at(-1), "ROLLBACK");
   }
 });
+await check("C46a stale-expiry failure is sanitized, fails closed and creates nothing", async () => {
+  const f = fixture({ fail: "expire" }); const r = await status(f, 503);
+  assert.ok(!(await r.text()).includes("SECRET")); assert.ok(!f.events.includes("create")); assert.equal(f.events.at(-1), "ROLLBACK");
+});
 await check("C46 admission lock failure is sanitized and creates nothing", async () => {
   const f = fixture({ fail: "admission" }); const r = await status(f, 503);
   assert.ok(!(await r.text()).includes("SECRET")); assert.ok(!f.events.includes("create"));
@@ -324,7 +338,7 @@ await check("C31 canonical URL stored without fragment and with normalized host"
     input_type: "url", raw_input: "https://Example.ORG/path?q=1#private-fragment",
   }) });
   await status(f, 201);
-  assert.deepEqual(f.calls[4].values, ["url", "https://example.org/path?q=1"]);
+  assert.deepEqual(f.calls[5].values, ["url", "https://example.org/path?q=1"]);
 });
 await check("C32 oversized URL is rejected before creating a job", async () => {
   const f = fixture({ body: JSON.stringify({
@@ -336,7 +350,7 @@ await check("C33 valid public HTTP and HTTPS URLs create pending scans", async (
   for (const raw_input of ["http://example.org/a", "https://example.org/?q=1"]) {
     const f = fixture({ body: JSON.stringify({ input_type: "url", raw_input }) });
     await status(f, 201);
-    assert.equal(f.calls[4].values[1], raw_input);
+    assert.equal(f.calls[5].values[1], raw_input);
   }
 });
 console.log("\n=== Azure scan creation: " + passed + " passed, " + failed + " failed ===");

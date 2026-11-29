@@ -1,5 +1,4 @@
-﻿import { createServerClient } from "@supabase/ssr"
-import { NextResponse, type NextRequest } from "next/server"
+﻿import { NextResponse, type NextRequest } from "next/server"
 import { classifyAzureWebPath, isAzureWebPath } from "./src/security/azureWebRouting"
 
 const protectedRoutes = [
@@ -36,6 +35,9 @@ export async function proxy(request: NextRequest) {
   // The new Azure routes authenticate with their own opaque PostgreSQL session.
   // The legacy Supabase middleware must never intercept their OIDC callback.
   if (isAzureWebPath(pathname)) return NextResponse.next();
+
+  // Legacy-only dependency: loaded lazily so Azure-only mode never loads it.
+  const { createServerClient } = await import("@supabase/ssr")
 
   let response = NextResponse.next({
     request,

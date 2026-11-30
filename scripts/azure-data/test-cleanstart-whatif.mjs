@@ -119,6 +119,18 @@ const evidenceRecord = () => ({
 });
 const EVIDENCE = Buffer.from(JSON.stringify(evidenceRecord()));
 const EVIDENCE_SHA = createHash("sha256").update(EVIDENCE).digest("hex");
+const WORKER_PID = "11111111-2222-4333-8444-555555555555", WEB_PID = "66666666-7777-4888-8999-aaaaaaaaaaaa";
+const liveTargetRecord = (schemaBuf, pid = WORKER_PID) => ({
+  schema: "cbc.live-target-evidence.v1", collectedUtc: "2026-12-01T10:30:00Z",
+  schemaEvidenceSha256: createHash("sha256").update(schemaBuf).digest("hex"),
+  server: { resourceId: `/subscriptions/${p.subscriptionId}/resourceGroups/${p.resourceGroup}/providers/Microsoft.DBforPostgreSQL/flexibleServers/${p.existing.postgresServerName}`, fqdn: p.database.host, state: "Ready", activeDirectoryAuth: "Enabled",
+    firewallRules: [{ name: "admin-current-ip", startIpAddress: "203.0.113.0", endIpAddress: "203.0.113.255" }] },
+  connection: { host: p.database.host, sslmode: "verify-full" },
+  database: { database: p.database.name, serverVersion: "16.4", isolation: { prodExists: true, appCreateOnProd: false, workerCreateOnProd: false, appConnectProd: false, workerConnectProd: false, appCreateInPublic: false, workerCreateInPublic: false, appOwnedObjects: 0, workerOwnedObjects: 0, databaseOwnerIsRuntimeRole: false } },
+  identities: { worker: { name: p.worker.workerIdentityName, principalId: pid }, web: { name: p.web.webIdentityName, principalId: WEB_PID } },
+  mapping: { worker: { role: "cbc_worker", objectIds: [pid] }, web: { role: "cbc_app", objectIds: [WEB_PID] } },
+});
+const liveTargetFor = (schemaBuf, pid) => Buffer.from(JSON.stringify(liveTargetRecord(schemaBuf, pid ?? WORKER_PID)));
 const workerAfter = () => ({
   tags: { project: "checkbeforeclick", component: "url-worker", schemaEvidenceSha256: EVIDENCE_SHA },
   identity: { type: "UserAssigned", userAssignedIdentities: { [ids.workerIdentity]: {} } },
@@ -149,7 +161,8 @@ const workerWhatIf = () => ({
     { resourceId: ids.workerJob, changeType: "Create", after: workerAfter() },
   ],
 });
-const run = (w, component = "web", enabled = true, digest = DIGEST, profile = p, principalId = undefined, evidence = (component === "worker" && enabled ? EVIDENCE : undefined)) => checkWhatIf(profile, w, { component, enabled, imageDigest: digest, principalId, schemaEvidence: evidence, now: EV_NOW }).problems;
+const runLT = (mut) => { const r = liveTargetRecord(EVIDENCE); mut(r); return checkWhatIf(p, workerWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, principalId: WORKER_PID, schemaEvidence: EVIDENCE, liveTarget: Buffer.from(JSON.stringify(r)), now: EV_NOW }).problems; };
+const run = (w, component = "web", enabled = true, digest = DIGEST, profile = p, principalId = (component === "worker" && enabled ? WORKER_PID : undefined), evidence = (component === "worker" && enabled ? EVIDENCE : undefined), liveTarget = (component === "worker" && enabled ? liveTargetFor(evidence ?? EVIDENCE, principalId) : undefined)) => checkWhatIf(profile, w, { component, enabled, imageDigest: digest, principalId, schemaEvidence: evidence, liveTarget, now: EV_NOW }).problems;
 
 // ---------------------------------------------------------------- positives
 check("W01 exact web provisioning what-if is accepted", run(webWhatIf()).length === 0, run(webWhatIf()).join("; "));
@@ -389,6 +402,24 @@ const netNegatives = [
   ["NE05 worker job with no evidence tag", () => run(mutate(workerWhatIf, (w) => { delete job(w).tags.schemaEvidenceSha256; }), "worker")],
   ["NE06 worker job with evidence from a database lacking migration 011", () => { const r = evidenceRecord(); delete r.functions[Object.keys(r.functions).find((k) => k.startsWith("app_provider_budget_reserve"))]; const b = Buffer.from(JSON.stringify(r)); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
   ["NE07 worker job with evidence that is the DO-block notice text only", () => { const b = Buffer.from("migration 011 prerequisite satisfied"); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
+  ["LT01 worker stage without live-target evidence", () => checkWhatIf(p, workerWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, principalId: WORKER_PID, schemaEvidence: EVIDENCE, now: EV_NOW }).problems],
+  ["LT02 worker stage without --principal-id", () => checkWhatIf(p, workerWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, schemaEvidence: EVIDENCE, liveTarget: liveTargetFor(EVIDENCE), now: EV_NOW }).problems],
+  ["LT03 evidence for a look-alike server", () => runLT((r) => { r.server.resourceId = r.server.resourceId.replace(p.existing.postgresServerName, "pg-lookalike-001"); })],
+  ["LT04 evidence FQDN differs from the profile", () => runLT((r) => { r.server.fqdn = "pg-lookalike-001.postgres.database.azure.com"; })],
+  ["LT05 cbc_worker mapped to another principal", () => runLT((r) => { r.mapping.worker.objectIds = [WEB_PID]; })],
+  ["LT06 cbc_worker mapped to two principals", () => runLT((r) => { r.mapping.worker.objectIds = [WORKER_PID, WEB_PID]; })],
+  ["LT07 cbc_app mapped to the worker principal", () => runLT((r) => { r.mapping.web.objectIds = [WORKER_PID]; })],
+  ["LT08 identity principal differs from --principal-id", () => runLT((r) => { r.identities.worker.principalId = "99999999-9999-4999-8999-999999999999"; r.mapping.worker.objectIds = ["99999999-9999-4999-8999-999999999999"]; })],
+  ["LT09 firewall rule added", () => runLT((r) => { r.server.firewallRules.push({ name: "AllowAllAzureServicesAndResourcesWithinAzureIps", startIpAddress: "0.0.0.0", endIpAddress: "0.0.0.0" }); })],
+  ["LT10 firewall rule widened beyond /24", () => runLT((r) => { r.server.firewallRules[0].startIpAddress = "203.0.0.0"; r.server.firewallRules[0].endIpAddress = "203.0.255.255"; })],
+  ["LT11 Entra auth not enabled", () => runLT((r) => { r.server.activeDirectoryAuth = "Disabled"; })],
+  ["LT12 connection without verify-full", () => runLT((r) => { r.connection.sslmode = "require"; })],
+  ["LT13 database isolation: worker can create in cbc_prod", () => runLT((r) => { r.database.isolation.workerCreateOnProd = true; })],
+  ["LT14 database isolation: runtime role owns objects", () => runLT((r) => { r.database.isolation.appOwnedObjects = 3; })],
+  ["LT15 cbc_prod absent (wrong server)", () => runLT((r) => { r.database.isolation.prodExists = false; })],
+  ["LT16 evidence bound to a different schema evidence file", () => runLT((r) => { r.schemaEvidenceSha256 = "0".repeat(64); })],
+  ["LT17 live-target evidence stale", () => runLT((r) => { r.collectedUtc = "2026-11-29T00:00:00Z"; })],
+  ["LT18 live-target evidence carries a token", () => runLT((r) => { r.note = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9abcdefghij"; })],
   ["NI14 job deployment with an identity entry reported as lower-case nochange", () => run(mutate(workerWhatIf, (w) => { w.changes[0].changeType = "nochange"; }), "worker")],
   ["NI15 identity-only stage with a duplicate identity entry", () => run(mutate(identityWhatIf, (w) => { w.changes.push({ resourceId: ids.workerIdentity.toUpperCase(), changeType: "NoChange" }); }), "worker-identity", true, undefined)],
   ["NI16 identity-only stage with lower-case create", () => run(identityWhatIf("create"), "worker-identity", true, undefined)],
@@ -424,7 +455,7 @@ for (const [name, edit] of [
   check("W10 network stage is accepted while publicOrigin and OIDC values are still placeholders", netOk.length === 0, netOk.join("; "));
   check("W11 identity-only stage is accepted while those placeholders remain", checkWhatIf(early, identityWhatIf(), { component: "worker-identity", enabled: true, now: EV_NOW }).problems.length === 0);
   check("W12 web stage is still refused while placeholders remain", checkWhatIf(early, webWhatIf(), { component: "web", enabled: true, imageDigest: DIGEST, now: EV_NOW }).problems.length > 0);
-  check("W13 worker stage is still refused while placeholders remain", checkWhatIf(early, workerWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, schemaEvidence: EVIDENCE, now: EV_NOW }).problems.length > 0);
+  check("W13 worker stage is still refused while placeholders remain", checkWhatIf(early, workerWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, schemaEvidence: EVIDENCE, liveTarget: liveTargetFor(EVIDENCE), principalId: WORKER_PID, now: EV_NOW }).problems.length > 0);
   const noIds = clone(early); noIds.subscriptionId = "REQUIRED:x";
   check("W14 network stage is refused without a subscription ID", checkWhatIf(noIds, netWhatIf(), { component: "network", enabled: true, now: EV_NOW }).problems.length > 0);
 }
@@ -432,7 +463,7 @@ for (const [name, edit] of [
   const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os"); const { join } = await import("node:path"); const { spawnSync } = await import("node:child_process");
   const base = mkdtempSync(join(tmpdir(), "cbc wi ")); const d = join(base, "a b"); mkdirSync(d);
-  for (const f of ["check-cleanstart-whatif.mjs", "check-schema-evidence.mjs", "schema-011-expected.json"]) copyFileSync(new URL("./" + f, import.meta.url), join(d, f));
+  for (const f of ["check-cleanstart-whatif.mjs", "check-schema-evidence.mjs", "check-live-target-evidence.mjs", "schema-011-expected.json"]) copyFileSync(new URL("./" + f, import.meta.url), join(d, f));
   const prof = join(base, "profile.json"), wi = join(base, "wi.json");
   writeFileSync(prof, JSON.stringify(repoProfile)); writeFileSync(wi, JSON.stringify({ status: "Succeeded", changes: [] }));
   const r = spawnSync(process.execPath, [join(d, "check-cleanstart-whatif.mjs"), "--profile", prof, "--component", "worker", "--enabled", "true", "--whatif", wi], { encoding: "utf8" });

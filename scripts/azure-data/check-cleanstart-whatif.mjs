@@ -14,6 +14,7 @@
 //   node scripts/azure-data/check-cleanstart-whatif.mjs --compiled-drift --web <web.arm.json> --worker <worker.arm.json> --network <net.arm.json>
 import { readFileSync } from "node:fs";
 import { checkSchemaEvidence, isMain } from "./check-schema-evidence.mjs";
+import { checkLiveTargetEvidence } from "./check-live-target-evidence.mjs";
 
 export const ROLE = {
   acrPull: "7f951dda-4ed3-4680-a7ca-43fe172d538d",
@@ -188,7 +189,7 @@ export function principalBinding(value, { param, identityName, identityId, known
 // A new identity's clientId is unknown at what-if time: accept a GUID or an unresolved reference to that identity.
 const identityRef = (v, identityName) => (typeof v === "string" && (GUID.test(v) || (v.startsWith("[") && v.includes(identityName))));
 
-export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId, schemaEvidence, schemaMaxAgeHours = 24, now = Date.now() }) {
+export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId, schemaEvidence, liveTarget, schemaMaxAgeHours = 24, now = Date.now() }) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
   // Network and identity-only stages run BEFORE publicOrigin and the OIDC values exist; they still need real subscription and tenant IDs.
@@ -246,6 +247,13 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
       const ev = checkSchemaEvidence(schemaEvidence, { database: p.database.name, maxAgeHours: schemaMaxAgeHours, now });
       for (const x of ev.problems) need(false, "schema evidence: " + x);
       evidenceSha = ev.sha256;
+    }
+    // Operational verification: authenticated server identity, worker mapping and database isolation, bound to the schema evidence.
+    need(Buffer.isBuffer(liveTarget), "live-target evidence (verify-live-target.ps1 output, --live-target-evidence) is required before the scheduled worker may be activated");
+    need(typeof principalId === "string" && GUID.test(principalId), "--principal-id (the worker identity's principal ID) is required to check the database mapping");
+    if (Buffer.isBuffer(liveTarget)) {
+      const lt = checkLiveTargetEvidence(liveTarget, { profile: p, schemaEvidence, workerPrincipalId: principalId, maxAgeHours: schemaMaxAgeHours, now });
+      for (const x of lt.problems) need(false, "live target: " + x);
     }
   }
   const seen = new Set();
@@ -473,12 +481,13 @@ if (isMain(import.meta.url)) {
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),
     { component, enabled: enabledRaw === "true", imageDigest: arg("image-digest"), principalId: arg("principal-id"),
-      schemaEvidence: arg("schema-evidence") ? readFileSync(arg("schema-evidence")) : undefined, schemaMaxAgeHours: Number(arg("schema-max-age-hours") ?? 24) });
+      schemaEvidence: arg("schema-evidence") ? readFileSync(arg("schema-evidence")) : undefined,
+      liveTarget: arg("live-target-evidence") ? readFileSync(arg("live-target-evidence")) : undefined, schemaMaxAgeHours: Number(arg("schema-max-age-hours") ?? 24) });
   for (const s of summary) console.log("  " + s);
   if (problems.length) {
     for (const x of problems) console.error("REFUSE: " + x);

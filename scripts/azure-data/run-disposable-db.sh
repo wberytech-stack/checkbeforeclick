@@ -144,6 +144,11 @@ node "$ROOT/scripts/azure-data/check-schema-evidence.mjs" --evidence "$EVID_FILE
 node "$ROOT/scripts/azure-data/test-schema-evidence.mjs" "$EVID_FILE"
 if node "$ROOT/scripts/azure-data/check-schema-evidence.mjs" --evidence "$EVID_FILE" --database cbc_cleanstart >/dev/null 2>&1; then echo "FAIL: evidence for cbc_test accepted as cbc_cleanstart"; exit 1; fi
 rm -f "$EVID_FILE"
+# Live-target isolation facts: the SQL must run read-only on the disposable cluster and its output shape must pass the checker.
+FACTS_FILE="$(mktemp)"
+PGPASSWORD="$OWNER_PW" PGOPTIONS="-c default_transaction_read_only=on" "${PSQL[@]}" -d cbc_test -At -o "$FACTS_FILE" -f "$ROOT/scripts/azure-data/verify-live-target.sql"
+node "$ROOT/scripts/azure-data/check-live-target-evidence.mjs" --facts "$FACTS_FILE" --database cbc_test
+rm -f "$FACTS_FILE"
 
 # Rollback rehearsal for 011 (disposable cluster only; runs LAST because it removes the 011 objects).
 echo "rehearse 011 rollback"

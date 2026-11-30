@@ -17,3 +17,6 @@ Collector run `cbc-inventory-20261130T013111Z`: 18 of 19 evidence calls passed. 
 
 ## Profile status
 Filled: `subscriptionId`, `tenantId`. Still `REQUIRED:` (cannot be known yet): `web.publicOrigin` (after the network stage), `web.oidcIssuer` and `web.oidcClientId` (after Entra External ID setup). The what-if guard keeps refusing real what-if evidence until those three are set.
+
+## Regenerated evidence, validated 2026-11-30
+Collector run `cbc-inventory-20261130T015120Z` (manifest `2026-11-30T01:52:15Z`): 20 of 20 evidence calls ok, 23 files, 0 hash or size mismatches against `MANIFEST.json`. `N3-vnets`, `N3-vnets-all`, `N4-private-dns-zones` and `N5b-private-endpoints` are empty (no virtual network, private DNS zone or private endpoint anywhere in the subscription); N6 projected (Registered); E12 `[]`; `inventory.json` holds 8 resources. `check-deployment-name-collisions.mjs planned.json inventory.json`: no collisions, 8 planned against 8 inventoried. The planned `10.80.0.0/24` network and all planned names are free. No further inventory evidence is needed.

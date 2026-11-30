@@ -47,6 +47,8 @@ Each line prints `ok <name>` or `FAIL <name> (see <dir>/<name>.err)`. A `FAIL` w
 
 > Exact ordered commands for stages after the inventory (Entra on the server, network, Key Vault secrets, web, database, worker) and the open blockers: `ordered-commands-20261129.md`.
 
+> **Windows collector (no bash needed):** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\azure-hosting\inventory-readonly.ps1` (or `pwsh`). It uses your existing `az login`, runs only show/list calls, refuses to write inside the repository, and writes E1-E8, E10-E12, N1-N6, `inventory.json`, `planned.json`, `profile-values.json` and a hashed `MANIFEST.json` to `%USERPROFILE%\cbc-inventory-<UTC>`. Then run `node scripts\azure-data\check-deployment-name-collisions.mjs <dir>\planned.json <dir>\inventory.json`. E9 (cost) and N7 (pricing) stay manual.
+
 ## 2. Vercel release isolation — approval: founder (dashboard change; merge statement)
 - [ ] Create `vercel-production` at the currently deployed production SHA (`git push origin <sha>:refs/heads/vercel-production`, new branch, no force).
 - [ ] Vercel -> Settings -> Git -> Production Branch = `vercel-production`.

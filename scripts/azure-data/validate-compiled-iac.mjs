@@ -68,12 +68,18 @@ function validate(template, kind) {
         assert.ok(expression.includes("parameters('" + needed + "')"), 'Worker identity full-deployment path must still require ' + needed);
       }
       assert.doesNotMatch(expression, /UNRESOLVED_VARIABLE/, 'Worker identity condition has an unresolved variable');
+      // Exact shape: or(provisionWorkerIdentity, and(<the three job flags>)); no negation, no other OR.
+      const flat = expression.replace(/[\[\]\s]/g, '');
+      assert.match(flat, /^or\(parameters\('provisionWorkerIdentity'\),and\(/, 'Worker identity condition must be or(provisionWorkerIdentity, and(...))');
+      assert.equal((flat.match(/\bor\(/g) ?? []).length, 1, 'Worker identity condition may contain exactly one OR');
+      assert.doesNotMatch(flat, /\bnot\(|\bequals\(|\bempty\(/, 'Worker identity condition must not negate or compare');
       continue;
     }
     assert.ok(isGuarded(resource.condition, gate, vars), 'Resource ' + resource.type + ' is not guarded by ' + gate);
     if (kind === 'worker') {
       assert.ok(isGuarded(resource.condition, 'schemaPrerequisitesVerified', vars), resource.type + ' can deploy without the schema-prerequisite attestation');
       assert.doesNotMatch(expandCondition(resource.condition, vars), /UNRESOLVED_VARIABLE/, 'Unresolved condition variable');
+      assert.doesNotMatch(expandCondition(resource.condition, vars), /\bnot\(|\bequals\(/, resource.type + ' condition must not negate a flag');
       assert.ok(isGuarded(resource.condition, 'allowPaidProvider', vars), resource.type + ' can deploy without paid-provider opt-in');
       const expression = expandCondition(resource.condition, vars);
       assert.match(expression, /\band\(/, 'Worker must require both approvals simultaneously');
@@ -158,9 +164,12 @@ if (process.argv[2] === '--self-test') {
   mutateWorker((t) => { t.resources[3].condition = "[variables('enableIdentity')]"; });
   mutateWorker((t) => { t.resources[1].condition = "[variables('enableIdentity')]"; });
   mutateWorker((t) => { t.variables.enableIdentity = "[parameters('provisionWorkerIdentity')]"; });
+  mutateWorker((t) => { t.variables.enableIdentity = "[or(parameters('provisionWorkerIdentity'), parameters('deployWorker'), parameters('allowPaidProvider'), parameters('schemaPrerequisitesVerified'))]"; });
+  mutateWorker((t) => { t.variables.enableJob = "[and(parameters('deployWorker'), parameters('allowPaidProvider'), not(parameters('schemaPrerequisitesVerified')))]"; });
+  mutateWorker((t) => { t.variables.enableIdentity = "[or(parameters('deployWorker'), parameters('provisionWorkerIdentity'), and(parameters('deployWorker'), parameters('allowPaidProvider'), parameters('schemaPrerequisitesVerified')))]"; });
   mutateWorker((t) => { t.resources[3].properties.configuration.replicaRetryLimit = 10; });
   mutateWorker((t) => { t.resources[3].properties.configuration.scheduleTriggerConfig.parallelism = 2; });
-  console.log('Compiled ARM contract: 2 positive fixtures and 16 negative mutations passed (offline)');
+  console.log('Compiled ARM contract: 2 positive fixtures and 19 negative mutations passed (offline)');
 } else {
   assert.equal(process.argv.length, 4, 'Usage: node validate-compiled-iac.mjs <web.json> <worker.json>');
   const web = JSON.parse(readFileSync(process.argv[2], 'utf8'));

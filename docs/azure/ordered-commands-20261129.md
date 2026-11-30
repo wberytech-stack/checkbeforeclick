@@ -56,15 +56,24 @@ az postgres flexible-server show -g $RG -n $PG --query "{auth:authConfig, state:
 ```
 Do not disable password auth, change firewall rules, or touch `cbc_prod`.
 
-## 4. Worker identity before the schedule (Gate 008F, resolves B2; after merge, after the web stage)
+## 4. Worker identity before the schedule (Gate 008F, resolves B2)
 
-Implemented in `azure-url-worker-job.bicep` and the guard; see `docs/gates/gate-008f-worker-identity-separation.md`. Three separate worker deployments, each approved on its own:
+**Execution order: sections 5, 6, 7, then 4a, then 8, then 9.** 4a needs the new environment (section 5). Its `existing` references (web identity, Web Risk secret) are used only by the job, so it should not need them; if the what-if reports one as missing, stop and send the output.
+
+Implemented in `azure-url-worker-job.bicep` and the guard; see `docs/gates/gate-008f-worker-identity-separation.md`. Two worker deployments around the database step, each approved on its own:
 
 | Stage | Parameters | Creates | Guard command |
 | --- | --- | --- | --- |
 | 4a identity only | `provisionWorkerIdentity=true` (job flags false) | `id-cbc-azworker-cc-001` only: no job, schedule, role assignment or provider access | `--component worker-identity --enabled true` (no digest) |
 | 8 database | n/a | `cbc_worker` mapped to that identity, migrations 001-011, `verify-schema-011.sql` | n/a |
 | 9 job | `deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true workerImageSha256=<hex>` | role assignments and the scheduled job; the identity must already exist unchanged | `--component worker --enabled true --image-digest <hex>` (+ `--principal-id`) |
+
+Stage 9 commands (same `$K`, with the job flags instead of `provisionWorkerIdentity`):
+```powershell
+$J = $K.Replace(' provisionWorkerIdentity=true',' deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true')
+az deployment group what-if -g $RG -f infra/azure/hosting/azure-url-worker-job.bicep -p $J.Split(' ') --no-pretty-print -o json > whatif-worker.json
+node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker --enabled true --whatif whatif-worker.json --image-digest <64 hex> --principal-id <worker principalId>
+```
 
 ```powershell
 $K = "environmentName=cae-cbc-azweb-cc-001 registryName=crcbcprodcc001 keyVaultName=$KV webIdentityName=id-cbc-azweb-cc-001 workerIdentityName=id-cbc-azworker-cc-001 workerJobName=caj-cbc-urlworker-cc-001 databaseHost=$PG.postgres.database.azure.com databaseName=cbc_cleanstart webRiskSecretName=cbc-shared-google-web-risk-api-key workerImageSha256=<64 hex> provisionWorkerIdentity=true"

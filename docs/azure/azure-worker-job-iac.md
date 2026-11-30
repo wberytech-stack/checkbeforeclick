@@ -13,16 +13,20 @@ measuring the polling/latency tradeoff.
 
 - `infra/azure/hosting/azure-url-worker-job.bicep`: independent resource-group
   template; references the existing Container Apps environment, registry,
-  Key Vault and web identity. Creates only a dedicated worker identity, narrowly
-  scoped ACR pull and **single-secret** Key Vault RBAC, and a scheduled Job.
+  Key Vault and web identity. Creates a dedicated worker identity (alone, with
+  `provisionWorkerIdentity`, or as part of the full deployment), and, only with
+  all three job opt-ins, narrowly scoped ACR pull, **single-secret** Key Vault
+  RBAC and a scheduled Job (Gate 008F).
 - `scripts/azure-data/test-worker-job-iac.mjs`: offline safety assertions and
   mutation checks, run in the read-only pull-request CI.
 - `Dockerfile.azure-worker`: non-root one-shot worker, no HTTP listener.
 
 ## Safe-by-default contract
 
-Both `deployWorker` **and** `allowPaidProvider` default to `false`. No
-worker resources are declared active unless **both** are explicitly true.
+`deployWorker`, `allowPaidProvider` and `schemaPrerequisitesVerified` (attestation
+that migrations 001-011 are applied and `cbc_worker` is mapped) default to `false`.
+The job, its grants and its schedule exist only if **all three** are true;
+`provisionWorkerIdentity` (default `false`) creates the identity alone.
 Even a dry-run/what-if is founder-only under AGENTS.md. These flags are not
 billing authorization. Enabling a scheduled job can incur Azure compute,
 registry, monitoring and Key Vault charges. Google Web Risk requests may also

@@ -18,3 +18,6 @@ Founder-scoped correction for blocker B2 (`docs/azure/ordered-commands-20261129.
 
 ## Out of scope
 Any apply, deployment, role mapping, migration or provider call.
+
+## Independent review (fresh-context reviewer, read-only)
+No way found to create the job, a grant or provider access with only `provisionWorkerIdentity`, or the job without all three flags; caps unchanged. Fixed after review: compiled-validator identity condition now exact (`or(provisionWorkerIdentity, and(...))`, no negation) with 3 added mutations; negation refused on job and grants; 4 added negative/positive what-if tests; stale docs corrected. Codex review of the final SHA remains pending (comment 7264568406); not duplicated.

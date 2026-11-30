@@ -149,6 +149,7 @@ check("W04 deployWeb=false what-if that would still create something is refused"
 const identityWhatIf = (changeType = "Create") => ({ status: "Succeeded", potentialChanges: [], diagnostics: [], changes: [{ resourceId: ids.workerIdentity, changeType }] });
 check("W05 identity-only worker stage (Create, no digest needed) is accepted", run(identityWhatIf(), "worker-identity", true, undefined).length === 0, run(identityWhatIf(), "worker-identity", true, undefined).join("; "));
 check("W06 identity-only re-run (NoChange) is idempotent and accepted", run(identityWhatIf("NoChange"), "worker-identity", true, undefined).length === 0, run(identityWhatIf("NoChange"), "worker-identity", true, undefined).join("; "));
+check("W08 worker job deployment over an identity reported as Ignore is accepted", run((() => { const w = workerWhatIf(); w.changes[0].changeType = "Ignore"; return w; })(), "worker").length === 0);
 check("W07 worker job deployment over the pre-existing identity (NoChange) is accepted", run(workerWhatIf(), "worker").length === 0);
 
 const mutate = (base, fn) => { const w = base(); fn(w); return w; };
@@ -367,6 +368,9 @@ const netNegatives = [
   ["NI11 identity-only stage with an empty change list while enabled", () => run({ status: "Succeeded", changes: [] }, "worker-identity", true, undefined)],
   ["NI12 identity-only stage disabled but would still create the identity", () => run(identityWhatIf(), "worker-identity", false, undefined)],
   ["NI13 identity stage placed outside the resource group", () => run(mutate(identityWhatIf, (w) => { w.changes[0].resourceId = "/subscriptions/" + p.subscriptionId + "/resourceGroups/other-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/" + p.worker.workerIdentityName; }), "worker-identity", true, undefined)],
+  ["NI14 job deployment with an identity entry reported as lower-case nochange", () => run(mutate(workerWhatIf, (w) => { w.changes[0].changeType = "nochange"; }), "worker")],
+  ["NI15 identity-only stage with a duplicate identity entry", () => run(mutate(identityWhatIf, (w) => { w.changes.push({ resourceId: ids.workerIdentity.toUpperCase(), changeType: "NoChange" }); }), "worker-identity", true, undefined)],
+  ["NI16 identity-only stage with lower-case create", () => run(identityWhatIf("create"), "worker-identity", true, undefined)],
   ["NN27 worker job deployed into the EXISTING environment", () => run(mutate(workerWhatIf, (w) => { job(w).properties.environmentId = ids.existingEnvironment; }), "worker")],
   // Lead review (Gate 008E): the production database and the existing firewall rule must be untouchable.
   ["NN28 Delete of the production database cbc_prod", () => nrun(mutate(netWhatIf, (w) => { w.changes.push({ resourceId: `${ids.postgres}/databases/cbc_prod`, changeType: "Delete" }); }))],

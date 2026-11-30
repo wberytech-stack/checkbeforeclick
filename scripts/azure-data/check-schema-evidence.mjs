@@ -7,6 +7,9 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+// Windows paths and paths with spaces break `import.meta.url === file://${argv[1]}`, which made the CLI a silent no-op.
+export const isMain = (url) => Boolean(process.argv[1]) && path.resolve(fileURLToPath(url)).toLowerCase() === path.resolve(process.argv[1]).toLowerCase();
 
 export const EXPECTED = JSON.parse(readFileSync(path.join(import.meta.dirname, "schema-011-expected.json"), "utf8"));
 const SECRETISH = [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /postgres(ql)?:\/\/[^:\s/@]+:[^@\s]+@/i, /AccountKey=/i, /eyJ[A-Za-z0-9_-]{20,}/];
@@ -24,9 +27,10 @@ export const sha256Of = (buf) => createHash("sha256").update(buf).digest("hex");
 export function checkSchemaEvidence(buf, { database = "cbc_cleanstart", maxAgeHours = 24, now = Date.now() } = {}) {
   const problems = [];
   const need = (c, m) => { if (!c) problems.push(m); };
+  need(Number.isFinite(maxAgeHours) && maxAgeHours > 0 && maxAgeHours <= 168, "max age must be a finite number of hours between 0 and 168");
   const text = decodeEvidence(buf);
   for (const re of SECRETISH) need(!re.test(text), "evidence contains secret-looking material");
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^(DO|SELECT \d+)$/.test(l)); // psql command tags are not evidence
   need(lines.length === 1, "evidence must be exactly one JSON line from verify-schema-011.sql (found " + lines.length + " lines)");
   let r = null;
   try { r = JSON.parse(lines[lines.length - 1] ?? ""); } catch { need(false, "evidence is not valid JSON"); }
@@ -50,12 +54,15 @@ export function checkSchemaEvidence(buf, { database = "cbc_cleanstart", maxAgeHo
     if (x) need(x.login === true && x.super === false && x.createdb === false && x.createrole === false && x.bypassrls === false, `role ${role} has forbidden attributes or cannot log in`);
   }
   need(r.roles?.cbc_worker?.inherit === false, "cbc_worker must be NOINHERIT");
+  const ck = r.checks ?? {};
+  for (const k of EXPECTED.checks) need(ck[k] === true, `check ${k} is not true in the evidence`);
+  need(Object.keys(ck).length === EXPECTED.checks.length, "unexpected check set in the evidence");
   need(r.workerMemberOfApp === false && r.appMemberOfWorker === false, "cbc_app and cbc_worker must not be members of each other");
   need(r.tables === EXPECTED.tables && r.rlsTables === EXPECTED.rlsTables, `expected ${EXPECTED.tables} public tables with ${EXPECTED.rlsTables} under RLS (got ${r.tables}/${r.rlsTables})`);
   return { problems, sha256: sha256Of(buf) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const arg = (n) => { const i = process.argv.indexOf("--" + n); return i > 0 ? process.argv[i + 1] : undefined; };
   if (!arg("evidence")) { console.error("usage: check-schema-evidence.mjs --evidence <file> [--database <name>] [--max-age-hours <n>]"); process.exit(2); }
   const buf = readFileSync(arg("evidence"));

@@ -1,6 +1,7 @@
 // Verifies the evidence directory produced by inventory-readonly.ps1 (run against fake-az in CI). Offline.
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 const dir = process.argv[2];
@@ -25,7 +26,12 @@ assert.equal(planned.resources.length, 8);
 assert.ok(inv.resources.every((r) => !/^microsoft\.insights\/|vaults\/secrets/i.test(r.type)), "unsupported types must be filtered");
 execFileSync(process.execPath, [path.join(import.meta.dirname, "../azure-data/check-deployment-name-collisions.mjs"), path.join(dir, "planned.json"), path.join(dir, "inventory.json")], { stdio: "pipe" }); // the real CLI; throws on any collision
 assert.ok(inv.resources.length >= 9, "8 protected + vnet from N3");
-assert.ok(j("MANIFEST").files.every((x) => /^[0-9a-f]{64}$/.test(x.sha256)));
-const text = ["E1-account","E6-postgres","E4-kv-rbac"].map((f) => readFileSync(path.join(dir, f + ".json"), "utf8")).join("");
+const man = j("MANIFEST");
+assert.ok(man.results.every((x) => x.Status === "ok"), "every evidence call must be ok: " + JSON.stringify(man.results.filter((x) => x.Status !== "ok")));
+for (const f of man.files) {
+  assert.equal(createHash("sha256").update(readFileSync(path.join(dir, f.name))).digest("hex"), f.sha256, "manifest hash mismatch for " + f.name);
+  assert.equal(statSync(path.join(dir, f.name)).size, f.bytes, "manifest size mismatch for " + f.name);
+}
+const text = man.files.filter((x) => x.name.endsWith(".json")).map((x) => readFileSync(path.join(dir, x.name), "utf8")).join("");
 assert.ok(!/password"\s*:\s*"[^"]+|accessToken|BEGIN [A-Z ]*PRIVATE KEY/i.test(text), "no secret-looking material in evidence");
 console.log("Inventory evidence directory OK: files present, collision guard passes on derived inputs");

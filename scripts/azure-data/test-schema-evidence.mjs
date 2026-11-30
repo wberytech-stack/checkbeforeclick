@@ -5,7 +5,7 @@ let passed = 0, failed = 0;
 const check = (n, ok, info = "") => { if (ok) { passed++; console.log("PASS " + n); } else { failed++; console.log("FAIL " + n + (info ? " [" + info + "]" : "")); } };
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const good = () => ({
-  schema: "cbc.schema-evidence.v1", script: "verify-schema-011.sql", result: "pass", database: "cbc_cleanstart", serverVersion: "16.4", checkedAtUtc: "2026-12-01T10:00:00Z",
+  schema: "cbc.schema-evidence.v1", script: "verify-schema-011.sql", result: "pass", checks: Object.fromEntries(EXPECTED.checks.map((k) => [k, true])), database: "cbc_cleanstart", serverVersion: "16.4", checkedAtUtc: "2026-12-01T10:00:00Z",
   functions: { ...EXPECTED.functions },
   roles: { cbc_app: { login: true, super: false, createdb: false, createrole: false, bypassrls: false, inherit: true }, cbc_worker: { login: true, super: false, createdb: false, createrole: false, bypassrls: false, inherit: false } },
   workerMemberOfApp: false, appMemberOfWorker: false, tables: EXPECTED.tables, rlsTables: EXPECTED.rlsTables,
@@ -24,9 +24,9 @@ mut("S14 missing timestamp", (r) => { delete r.checkedAtUtc; });
 mut("S15 result is not pass", (r) => { r.result = "fail"; });
 mut("S16 wrong script name", (r) => { r.script = "other.sql"; });
 mut("S17 unknown schema version", (r) => { r.schema = "v2"; });
-mut("S18 function body differs", (r) => { r.functions.app_claim_scan_jobs = "0".repeat(32); });
-mut("S19 function missing (011 absent)", (r) => { delete r.functions.app_provider_budget_reserve; });
-mut("S20 unexpected extra function", (r) => { r.functions.app_evil = "0".repeat(32); });
+mut("S18 function body differs", (r) => { r.functions[Object.keys(r.functions)[0]] = "0".repeat(32) + ":true:"; });
+mut("S19 function missing (011 absent)", (r) => { delete r.functions[Object.keys(r.functions).find((k) => k.startsWith("app_provider_budget_reserve"))]; });
+mut("S20 unexpected extra function", (r) => { r.functions["app_evil()"] = "0".repeat(32); });
 mut("S21 cbc_worker missing", (r) => { delete r.roles.cbc_worker; });
 mut("S22 cbc_app BYPASSRLS", (r) => { r.roles.cbc_app.bypassrls = true; });
 mut("S23 cbc_worker superuser", (r) => { r.roles.cbc_worker.super = true; });
@@ -37,6 +37,24 @@ mut("S27 app is member of worker", (r) => { r.appMemberOfWorker = true; });
 mut("S28 RLS table count short", (r) => { r.rlsTables -= 1; });
 mut("S29 table count differs", (r) => { r.tables += 1; });
 mut("S30 empty functions", (r) => { r.functions = {}; });
+mut("S37 a recomputed check is false", (r) => { r.checks.worker_has_grants = false; });
+mut("S38 unexpected extra check", (r) => { r.checks.extra = true; });
+mut("S39 checks block missing", (r) => { delete r.checks; });
+mut("S40 SECURITY DEFINER or config changed with identical body", (r) => { const k = Object.keys(r.functions)[0]; r.functions[k] = r.functions[k].replace(":true:", ":false:"); });
+mut("S41 function overload hidden under a different signature", (r) => { r.functions["app_claim_scan_jobs(integer)"] = "0".repeat(32) + ":true:"; });
+check("S42 psql command tag line 'DO' is not evidence and is tolerated", run(null, {}, Buffer.from("DO\n" + JSON.stringify(good()) + "\n")).length === 0);
+check("S43 max age Infinity or 0 or >168 refused", [Infinity, 0, 500, NaN].every((h) => run(good(), { maxAgeHours: h }).length > 0));
+{ // CLI must refuse (non-zero, message) from a path containing a space: the old main-guard made it a silent no-op
+  const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os"); const { join } = await import("node:path"); const { spawnSync } = await import("node:child_process");
+  const base = mkdtempSync(join(tmpdir(), "cbc ev ")); const d = join(base, "a b"); mkdirSync(d);
+  for (const f of ["check-schema-evidence.mjs", "schema-011-expected.json"]) copyFileSync(new URL("./" + f, import.meta.url), join(d, f));
+  const junk = join(base, "junk.json"); writeFileSync(junk, "junk");
+  const r1 = spawnSync(process.execPath, [join(d, "check-schema-evidence.mjs"), "--evidence", junk], { encoding: "utf8" });
+  check("S44 CLI from a path with spaces refuses junk with exit 1 and a message (not a silent exit 0)", r1.status === 1 && /REFUSE/.test(r1.stderr), `status=${r1.status} ${r1.stderr}`);
+  const r2 = spawnSync(process.execPath, [join(d, "check-schema-evidence.mjs")], { encoding: "utf8" });
+  check("S45 CLI without arguments prints usage and exits 2 from a spaced path", r2.status === 2, `status=${r2.status}`);
+}
 check("S31 two JSON lines refused", run(null, {}, Buffer.from(JSON.stringify(good()) + "\n" + JSON.stringify(good()))).length > 0);
 check("S32 not JSON refused", run(null, {}, Buffer.from("migration 011 prerequisite satisfied")).length > 0);
 check("S33 empty file refused", run(null, {}, Buffer.from("")).length > 0);

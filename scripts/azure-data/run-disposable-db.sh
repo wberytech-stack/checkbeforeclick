@@ -139,6 +139,7 @@ PGPASSWORD="$OWNER_PW" "${PSQL[@]}" -d cbc_test -v ON_ERROR_STOP=1 -f "$ROOT/scr
 # Recorded evidence: captured with psql -o (as the operator will), validated against the committed expected function bodies.
 EVID_FILE="$(mktemp)"
 PGPASSWORD="$OWNER_PW" "${PSQL[@]}" -d cbc_test -v ON_ERROR_STOP=1 -At -o "$EVID_FILE" -f "$ROOT/scripts/azure-data/verify-schema-011.sql" >/dev/null 2>&1
+[ -n "${CBC_EVIDENCE_OUT:-}" ] && cp "$EVID_FILE" "$CBC_EVIDENCE_OUT"   # maintainers: regenerate schema-011-expected.json from this
 node "$ROOT/scripts/azure-data/check-schema-evidence.mjs" --evidence "$EVID_FILE" --database cbc_test --max-age-hours 1
 node "$ROOT/scripts/azure-data/test-schema-evidence.mjs" "$EVID_FILE"
 if node "$ROOT/scripts/azure-data/check-schema-evidence.mjs" --evidence "$EVID_FILE" --database cbc_cleanstart >/dev/null 2>&1; then echo "FAIL: evidence for cbc_test accepted as cbc_cleanstart"; exit 1; fi

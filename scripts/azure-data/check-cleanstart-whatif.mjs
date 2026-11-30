@@ -13,7 +13,7 @@
 //   the what-if shows concrete principal GUIDs instead of the unresolved compiled expression.
 //   node scripts/azure-data/check-cleanstart-whatif.mjs --compiled-drift --web <web.arm.json> --worker <worker.arm.json> --network <net.arm.json>
 import { readFileSync } from "node:fs";
-import { checkSchemaEvidence } from "./check-schema-evidence.mjs";
+import { checkSchemaEvidence, isMain } from "./check-schema-evidence.mjs";
 
 export const ROLE = {
   acrPull: "7f951dda-4ed3-4680-a7ca-43fe172d538d",
@@ -191,7 +191,10 @@ const identityRef = (v, identityName) => (typeof v === "string" && (GUID.test(v)
 export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId, schemaEvidence, schemaMaxAgeHours = 24, now = Date.now() }) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
-  problems.push(...validateProfile(p, { requireComplete: true }));
+  // Network and identity-only stages run BEFORE publicOrigin and the OIDC values exist; they still need real subscription and tenant IDs.
+  const early = component === "network" || component === "worker-identity";
+  problems.push(...validateProfile(p, { requireComplete: !early }));
+  if (early) for (const k of ["subscriptionId", "tenantId"]) need(GUID.test(String(p?.[k] ?? "")), `${k} must be a real GUID before the ${component} stage`);
   if (problems.length) return { problems, summary: [] };
   need(["web", "worker", "worker-identity", "network"].includes(component), "component must be web, worker, worker-identity or network");
   need(typeof enabled === "boolean", "enabled must be true or false");
@@ -456,7 +459,7 @@ export function checkCompiledPrincipals(template, param) {
 }
 
 // ------------------------------------------------------------------------------------------- CLI
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const arg = (n) => { const i = process.argv.indexOf("--" + n); return i > 0 ? process.argv[i + 1] : undefined; };
   if (process.argv.includes("--compiled-drift")) {
     const web = checkCompiledPrincipals(JSON.parse(readFileSync(arg("web"), "utf8")), "webIdentityName");

@@ -22,8 +22,11 @@ param(
 $ErrorActionPreference = 'Continue'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 if ($ProfilePath -eq '') { $ProfilePath = Join-Path $repoRoot 'infra/azure/cleanstart/cutover-profile.json' }
+if (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path (Get-Location).Path $OutDir }   # relative to the PowerShell location, not the process directory
 $outFull = [IO.Path]::GetFullPath($OutDir)
-if ($outFull.TrimEnd('\','/').StartsWith($repoRoot.TrimEnd('\','/'), [StringComparison]::OrdinalIgnoreCase)) {
+$sep = [IO.Path]::DirectorySeparatorChar
+$repoPrefix = $repoRoot.TrimEnd('\','/') + $sep
+if (($outFull.TrimEnd('\','/') + $sep).StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase)) {
   throw "Refusing to write evidence inside the repository ($repoRoot). Choose -OutDir outside it."
 }
 New-Item -ItemType Directory -Force -Path $outFull | Out-Null
@@ -56,8 +59,15 @@ function Invoke-Evidence([string]$Name, [string[]]$AzArgs, [scriptblock]$Project
   }
   if ((Test-Path $errPath) -and ((Get-Item $errPath).Length -eq 0)) { Remove-Item $errPath -Force }
   $text = ($raw | Out-String).Trim()
+  # Empty or unparsable output is a failure, never a silent null (E3's vnetConfiguration null must be a real answer).
   $obj = $null
-  if ($text -ne '') { try { $obj = $text | ConvertFrom-Json } catch { $obj = $null } }
+  $parseOk = $text -ne ''
+  if ($parseOk) { try { $obj = $text | ConvertFrom-Json } catch { $parseOk = $false } }
+  if (-not $parseOk) {
+    $script:Results += [pscustomobject]@{ Name = $Name; Status = 'FAIL'; Detail = 'empty or unparsable az output' }
+    Write-Host "FAIL $Name (empty or unparsable az output)"
+    return $null
+  }
   $out = $obj
   if ($Project -ne $null) { $out = & $Project $obj }
   $body = ConvertTo-Json -InputObject $out -Depth 20

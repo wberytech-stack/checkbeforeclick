@@ -22,7 +22,7 @@ Tick each step only after its evidence exists. Commands: `ordered-commands-20261
 | R10 | **Worker identity only** (`provisionWorkerIdentity=true`): what-if, `--component worker-identity`, apply; read its principal ID. No job, no schedule | **founder** | guard output, principal ID | OC 4 (4a) |
 | R11 | **Database initialization**, `cbc_cleanstart` only: create DB and owner role, map `cbc_app` and `cbc_worker` to the two principal IDs, migrations 001-011, issuer row, then `verify-schema-011.sql` captured with `-o`, then `check-schema-evidence.mjs` (prints the evidence hash) | **founder** (names the database) | `schema-011-evidence.json`, hash | OC 8; section 4 |
 | R12 | Customer journey **without the worker**: sign-in with new accounts A and B, submit scans, verify truthful pending wording, isolation, 429 | **founder** | responses, screenshots | section 7 (S5, S6, truthful feedback) |
-| R13 | **Worker activation:** worker what-if with all three flags and `schemaEvidenceSha256`; guard with `--component worker --schema-evidence`; apply; one run; at most one paid call; caps 96/day, 2,000/month | **founder** (environment + digest; spend ceiling) | guard output, job execution log | OC 4 (stage 9), OC 9 |
+| R13 | **Worker activation** (re-capture the schema evidence within 24 h first): worker what-if with all three flags and `schemaEvidenceSha256`; guard with `--component worker --schema-evidence`; apply; one run; at most one paid call; caps 96/day, 2,000/month | **founder** (environment + digest; spend ceiling) | guard output, job execution log | OC 4 (stage 9), OC 9 |
 | R14 | Customer acceptance: scans reach terminal states, A1-A14 at 375/768/1440 px light and dark, performance (`measure-live-performance.mjs`), Tier 0 ingress-header check, recovery drill, budget-exhaustion wording | **founder** | JSON output, case sheet | section 7 |
 | R15 | Cost check after 7 days against the CA$150 budget; scale-to-zero observed | founder | Cost Management export | OC 9 (S8) |
 | R16 | Optional later: adopt the governance patch; update `.agents` handoff; retire Vercel when decided | **founder** | n/a | `docs/governance/` |
@@ -45,7 +45,7 @@ Rollback at any step: section 8. Not exercised anywhere yet: live Entra, Postgre
 **Commands (one script, show/list only; guarded by `test-inventory-readonly.mjs`):**
 ```bash
 az account show -o table                       # confirm the right tenant/subscription before anything else
-bash scripts/azure-hosting/inventory-readonly.sh ./cbc-inventory-$(date -u +%Y%m%d)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\azure-hosting\inventory-readonly.ps1   # Windows; or: bash scripts/azure-hosting/inventory-readonly.sh
 ```
 Each line prints `ok <name>` or `FAIL <name> (see <dir>/<name>.err)`. A `FAIL` with an authorization error means your account lacks Reader on that scope: stop and fix access (do not use a broader role than Reader for this step). Then add **E9 (cost)** in the Portal: Cost Management -> Cost analysis -> month to date, grouped by resource; save a screenshot or CSV locally.
 
@@ -91,7 +91,7 @@ Reference: `gate-008d-cutover-readiness.md` section 5.
 - [ ] Create Entra-mapped principals `cbc_app` and `cbc_worker` **before** migrations (`pgaadauth_create_principal_with_oid`), then NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS (`cbc_worker` also NOINHERIT).
 - [ ] Apply migrations **001 -> 011 in order** as the owner, one transaction each. (011 briefly blocks writes to `scans`; the database is empty, so this is immaterial.)
 - [ ] Insert the Entra issuer into `trusted_identity_issuers`.
-- [ ] **Prerequisite gate (mandatory, blocks stage 6):** `psql "<owner connection>" -v ON_ERROR_STOP=1 -f scripts/azure-data/verify-schema-011.sql` prints `migration 011 prerequisite satisfied`. Any exception = stop. The worker also refuses to claim on a schema without 011, and the web returns 503 on every submission, so skipping this step cannot silently run an unprotected system.
+- [ ] **Prerequisite gate (mandatory, blocks stage 6):** `psql "<owner connection>" -X -q -v ON_ERROR_STOP=1 -At -o schema-011-evidence.json -f scripts/azure-data/verify-schema-011.sql`, then `node scripts/azure-data/check-schema-evidence.mjs --evidence schema-011-evidence.json` must print `schema evidence accepted` (its hash is the worker's `schemaEvidenceSha256`). Any exception or refusal = stop. The worker also refuses to claim on a schema without 011, and the web returns 503 on every submission, so skipping this step cannot silently run an unprotected system.
 - [ ] Run the preflight (`azure-runtime-preflight.mjs` live variant is a separate approved change; until then the SQL above plus the role checks in 008D section 5 are the evidence).
 
 ## 5. Entra External ID — approval: founder (Entra changes; Key Vault secret creation)

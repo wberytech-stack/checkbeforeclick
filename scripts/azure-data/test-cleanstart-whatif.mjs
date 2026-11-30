@@ -112,7 +112,7 @@ const webWhatIf = () => ({
 // Gate 008F follow-up: recorded verify-schema-011.sql evidence bound to the job by SHA-256.
 const EV_NOW = Date.parse("2026-12-01T12:00:00Z");
 const evidenceRecord = () => ({
-  schema: "cbc.schema-evidence.v1", script: "verify-schema-011.sql", result: "pass", database: "cbc_cleanstart", serverVersion: "16.4", checkedAtUtc: "2026-12-01T10:00:00Z",
+  schema: "cbc.schema-evidence.v1", script: "verify-schema-011.sql", result: "pass", checks: Object.fromEntries(EXP_SCHEMA.checks.map((k) => [k, true])), database: "cbc_cleanstart", serverVersion: "16.4", checkedAtUtc: "2026-12-01T10:00:00Z",
   functions: { ...EXP_SCHEMA.functions },
   roles: { cbc_app: { login: true, super: false, createdb: false, createrole: false, bypassrls: false, inherit: true }, cbc_worker: { login: true, super: false, createdb: false, createrole: false, bypassrls: false, inherit: false } },
   workerMemberOfApp: false, appMemberOfWorker: false, tables: EXP_SCHEMA.tables, rlsTables: EXP_SCHEMA.rlsTables,
@@ -387,7 +387,7 @@ const netNegatives = [
   ["NE03 worker job with stale evidence", () => { const r = evidenceRecord(); r.checkedAtUtc = "2026-11-29T00:00:00Z"; const b = Buffer.from(JSON.stringify(r)); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
   ["NE04 worker job whose tag does not match the evidence file hash", () => run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = "0".repeat(64); }), "worker")],
   ["NE05 worker job with no evidence tag", () => run(mutate(workerWhatIf, (w) => { delete job(w).tags.schemaEvidenceSha256; }), "worker")],
-  ["NE06 worker job with evidence from a database lacking migration 011", () => { const r = evidenceRecord(); delete r.functions.app_provider_budget_reserve; const b = Buffer.from(JSON.stringify(r)); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
+  ["NE06 worker job with evidence from a database lacking migration 011", () => { const r = evidenceRecord(); delete r.functions[Object.keys(r.functions).find((k) => k.startsWith("app_provider_budget_reserve"))]; const b = Buffer.from(JSON.stringify(r)); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
   ["NE07 worker job with evidence that is the DO-block notice text only", () => { const b = Buffer.from("migration 011 prerequisite satisfied"); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
   ["NI14 job deployment with an identity entry reported as lower-case nochange", () => run(mutate(workerWhatIf, (w) => { w.changes[0].changeType = "nochange"; }), "worker")],
   ["NI15 identity-only stage with a duplicate identity entry", () => run(mutate(identityWhatIf, (w) => { w.changes.push({ resourceId: ids.workerIdentity.toUpperCase(), changeType: "NoChange" }); }), "worker-identity", true, undefined)],
@@ -418,5 +418,25 @@ for (const [name, edit] of [
   check(name + " -> refused", validateProfile(x, { requireComplete: true }).length > 0);
 }
 
+{ // R6 ordering: publicOrigin and OIDC values do not exist until after the network stage, so only web and worker need a complete profile.
+  const early = clone(p); early.web.publicOrigin = "REQUIRED:later"; early.web.oidcIssuer = "REQUIRED:later"; early.web.oidcClientId = "REQUIRED:later";
+  const netOk = checkWhatIf(early, netWhatIf(), { component: "network", enabled: true, now: EV_NOW }).problems;
+  check("W10 network stage is accepted while publicOrigin and OIDC values are still placeholders", netOk.length === 0, netOk.join("; "));
+  check("W11 identity-only stage is accepted while those placeholders remain", checkWhatIf(early, identityWhatIf(), { component: "worker-identity", enabled: true, now: EV_NOW }).problems.length === 0);
+  check("W12 web stage is still refused while placeholders remain", checkWhatIf(early, webWhatIf(), { component: "web", enabled: true, imageDigest: DIGEST, now: EV_NOW }).problems.length > 0);
+  check("W13 worker stage is still refused while placeholders remain", checkWhatIf(early, workerWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, schemaEvidence: EVIDENCE, now: EV_NOW }).problems.length > 0);
+  const noIds = clone(early); noIds.subscriptionId = "REQUIRED:x";
+  check("W14 network stage is refused without a subscription ID", checkWhatIf(noIds, netWhatIf(), { component: "network", enabled: true, now: EV_NOW }).problems.length > 0);
+}
+{ // Windows / spaced paths: the CLI must not be a silent no-op (found in final review)
+  const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os"); const { join } = await import("node:path"); const { spawnSync } = await import("node:child_process");
+  const base = mkdtempSync(join(tmpdir(), "cbc wi ")); const d = join(base, "a b"); mkdirSync(d);
+  for (const f of ["check-cleanstart-whatif.mjs", "check-schema-evidence.mjs", "schema-011-expected.json"]) copyFileSync(new URL("./" + f, import.meta.url), join(d, f));
+  const prof = join(base, "profile.json"), wi = join(base, "wi.json");
+  writeFileSync(prof, JSON.stringify(repoProfile)); writeFileSync(wi, JSON.stringify({ status: "Succeeded", changes: [] }));
+  const r = spawnSync(process.execPath, [join(d, "check-cleanstart-whatif.mjs"), "--profile", prof, "--component", "worker", "--enabled", "true", "--whatif", wi], { encoding: "utf8" });
+  check("W15 what-if CLI from a spaced path refuses an incomplete worker request with exit 1", r.status === 1 && /REFUSE/.test(r.stderr), `status=${r.status} ${r.stderr.slice(0, 200)}`);
+}
 console.log(`\n=== Gate 008D clean-start what-if guard: ${passed} passed, ${failed} failed ===`);
 process.exitCode = failed ? 1 : 0;

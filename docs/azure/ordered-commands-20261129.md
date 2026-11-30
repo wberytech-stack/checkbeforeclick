@@ -23,8 +23,8 @@ Docs only. Every command is **founder-run**; no agent has Azure, Entra, Key Vaul
 | ID | Blocker | Resolution |
 | --- | --- | --- |
 | B1 | PostgreSQL Entra authentication is disabled | Stage 3 below (additive; password auth stays enabled) |
-| B2 | **RESOLVED in Gate 008F (offline; pending CI and review).** Was: worker identity ordering gap. `cbc_worker` must be mapped to the worker identity's object ID before migration 008, but `azure-url-worker-job.bicep` creates that identity only when `deployWorker` **and** `allowPaidProvider` are true, which also creates the scheduled job. The guard additionally requires the identity to be a `Create` in the worker what-if, so a hand-created identity is refused | Section 4 |
-| B3 | Evidence files not supplied to the repository session: 5 profile values are blank and the real-evidence guards cannot run | Section 2 |
+| B2 | **RESOLVED in Gate 008F (CI green; final review findings fixed).** Was: worker identity ordering gap. `cbc_worker` must be mapped to the worker identity's object ID before migration 008, but `azure-url-worker-job.bicep` creates that identity only when `deployWorker` **and** `allowPaidProvider` are true, which also creates the scheduled job. Originally the guard required the identity to be a `Create` in the worker what-if (now: it must pre-exist unchanged) | Section 4 |
+| B3 | Profile still lacks `publicOrigin`, `oidcIssuer`, `oidcClientId` (known only after the network and Entra stages). The network and identity-only guards now run without them; web and worker need them | Sections 5-7 |
 | B4 | Merge of #58 then #59 (a Vercel production deploy unless the Production Branch is isolated first), independent review of the final SHA, Entra tenant and app, Key Vault secrets | Operator checklist sections 2, 3, 5 |
 
 Not blockers: the deployer role gap (apply interactively), backup retention (decide before real customer data), the /24 firewall rule (unchanged), Web Risk key validity (first tested at S7, capped).
@@ -34,7 +34,7 @@ Not blockers: the deployer role gap (apply interactively), backup retention (dec
 ```powershell
 $RG="rg-cbc-prod-canadacentral-001"; $PG="pg-cbc-prod-cc-001"; $KV="kv-cbc-prod-cc-001"; $SUB=(az account show --query id -o tsv); $TENANT=(az account show --query tenantId -o tsv)
 # E1-E12 per operator-checklist section 1 (bash script: Git Bash or WSL)
-bash scripts/azure-hosting/inventory-readonly.sh
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\azure-hosting\inventory-readonly.ps1
 # Reuse check: demonstrates whether the EXISTING environment could reach a private endpoint
 az containerapp env show -g $RG -n cae-cbc-prod-cc-001 --query "{vnet:properties.vnetConfiguration, zone:properties.zoneRedundant, profiles:properties.workloadProfiles}" -o json
 ```
@@ -68,12 +68,14 @@ Implemented in `azure-url-worker-job.bicep` and the guard; see `docs/gates/gate-
 | 8 database | n/a | `cbc_worker` mapped to that identity, migrations 001-011, `verify-schema-011.sql` | n/a |
 | 9 job | `deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true schemaEvidenceSha256=<hash of the recorded verify-schema-011.sql output> workerImageSha256=<hex>` | role assignments and the scheduled job; the identity must already exist unchanged | `--component worker --enabled true --image-digest <hex> --schema-evidence schema-011-evidence.json` (+ `--principal-id`) |
 
-Stage 9 commands (same `$K`, with the job flags instead of `provisionWorkerIdentity`):
+Stage 9 commands. Run in the same PowerShell session as stage 4a (it defines `$K`; `$RG`, `$PG`, `$KV` come from section 2). **Re-run the evidence capture of stage 8 within 24 hours before this stage; the guard refuses older evidence.** Every guard call is followed by an exit-code check because a refusal must stop the sequence:
 ```powershell
-$EV = (node scripts/azure-data/check-schema-evidence.mjs --evidence schema-011-evidence.json) -replace '.*schemaEvidenceSha256=',''   # refuses unless the evidence is valid
+$out = node scripts/azure-data/check-schema-evidence.mjs --evidence schema-011-evidence.json; if ($LASTEXITCODE -ne 0) { throw 'schema evidence refused' }
+$EV = ($out -replace '.*schemaEvidenceSha256=','').Trim()
 $J = $K.Replace(' provisionWorkerIdentity=true'," deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true schemaEvidenceSha256=$EV")
 az deployment group what-if -g $RG -f infra/azure/hosting/azure-url-worker-job.bicep -p $J.Split(' ') --no-pretty-print -o json > whatif-worker.json
 node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker --enabled true --whatif whatif-worker.json --image-digest <64 hex> --principal-id <worker principalId> --schema-evidence schema-011-evidence.json
+if ($LASTEXITCODE -ne 0) { throw 'guard refused: do not apply' }
 ```
 
 ```powershell
@@ -99,17 +101,18 @@ Portal, in the External ID tenant: confidential app registration; redirect URI e
 
 The founder needs permission to write secrets. **Live evidence E8 (2026-11-30) shows you already hold Key Vault Secrets Officer on the vault, so no role change is needed;** skip the next command unless E8 changes: `az role assignment create --assignee <your objectId> --role "Key Vault Secrets Officer" --scope $(az keyvault show -n $KV --query id -o tsv)`.
 ```powershell
-openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 -subj "/CN=cbc-azweb"       # upload cert.pem to the app registration
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("key.pem"))  | Set-Content -NoNewline key.b64
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pem")) | Set-Content -NoNewline cert.b64
-$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Fill($b)
-"k1:" + [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_') | Set-Content -NoNewline state.txt
-az keyvault secret set --vault-name $KV --name cbc-azweb-oidc-client-key  --file key.b64   --query id -o tsv
-az keyvault secret set --vault-name $KV --name cbc-azweb-oidc-client-cert --file cert.b64  --query id -o tsv
-az keyvault secret set --vault-name $KV --name cbc-azweb-oidc-state-keys  --file state.txt --query id -o tsv
-Remove-Item key.pem,cert.pem,key.b64,cert.b64,state.txt
+$S = Join-Path $HOME "cbc-secret-tmp"; New-Item -ItemType Directory -Force $S | Out-Null   # OUTSIDE the repository
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$S\key.pem" -out "$S\cert.pem" -days 365 -subj "/CN=cbc-azweb"   # upload cert.pem to the app registration
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$S\key.pem"))  | Set-Content -NoNewline "$S\key.b64"
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$S\cert.pem")) | Set-Content -NoNewline "$S\cert.b64"
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)   # works on Windows PowerShell 5.1 and 7
+"k1:" + [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_') | Set-Content -NoNewline "$S\state.txt"
+az keyvault secret set --vault-name $KV --name cbc-azweb-oidc-client-key  --file "$S\key.b64"   --query id -o tsv
+az keyvault secret set --vault-name $KV --name cbc-azweb-oidc-client-cert --file "$S\cert.b64"  --query id -o tsv
+az keyvault secret set --vault-name $KV --name cbc-azweb-oidc-state-keys  --file "$S\state.txt" --query id -o tsv
+Remove-Item -Recurse -Force $S
 ```
-The web Bicep reads these three secrets as existing resources, so they must exist before stage 7. Never paste values into chat. Remove the Secrets Officer assignment afterwards.
+The web Bicep reads these three secrets as existing resources, so they must exist before stage 7. Never paste values into chat. Do not remove your existing Secrets Officer assignment.
 
 ## 7. Image and web (approval names environment and digest)
 
@@ -132,7 +135,7 @@ psql "$C dbname=postgres" -v ON_ERROR_STOP=1 -c "SELECT * FROM pgaadauth_create_
 $env:PGOPTIONS = "-c role=cbc_owner"
 Get-ChildItem infra/db/migrations/0*.sql | Sort-Object Name | ForEach-Object { psql "$C dbname=cbc_cleanstart" -v ON_ERROR_STOP=1 --single-transaction -f $_.FullName; if ($LASTEXITCODE) { throw "stop at $($_.Name)" } }
 psql "$C dbname=cbc_cleanstart" -v ON_ERROR_STOP=1 -c "INSERT INTO public.trusted_identity_issuers(issuer, description) VALUES ('<issuer>','CBC Entra External ID')"
-psql "$C dbname=cbc_cleanstart" -v ON_ERROR_STOP=1 -At -o schema-011-evidence.json -f scripts/azure-data/verify-schema-011.sql   # aborts on any missing prerequisite; writes the evidence
+psql "$C dbname=cbc_cleanstart" -X -q -v ON_ERROR_STOP=1 -At -o schema-011-evidence.json -f scripts/azure-data/verify-schema-011.sql   # aborts on any missing prerequisite; writes the evidence
 node scripts/azure-data/check-schema-evidence.mjs --evidence schema-011-evidence.json   # must print: schema evidence accepted. schemaEvidenceSha256=<hash>
 Remove-Item Env:PGPASSWORD, Env:PGOPTIONS
 ```
@@ -140,4 +143,4 @@ Every command names `postgres` or `cbc_cleanstart`; none names `cbc_prod`. Roles
 
 ## 9. Acceptance, worker and cost (approvals per stage)
 
-S5 and S6 (sign-in with new accounts A and B, scan, isolation) use `operator-checklist.md` sections 6-7. S7 (stage 9 above): the worker what-if with `deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true workerImageSha256=<hex>` (schedule `*/5 * * * *`, caps 96/2000 by default), checked with `--component worker --enabled true`; the Web Risk key's validity is first exercised here, at most one paid call in the first run. S7 minimum permissions are already in the IaC: AcrPull on the registry and Key Vault Secrets User on the single Web Risk secret, plus database role `cbc_worker` with only the 008/009/011 function grants. S8: compare Cost Management after 7 days with section 0.
+S5 and S6 (sign-in with new accounts A and B, scan, isolation) use `operator-checklist.md` sections 6-7. S7 (stage 9 above): the worker what-if as in stage 9 above (`schemaEvidenceSha256` and `--schema-evidence` included; schedule `*/5 * * * *`, caps 96/2000 by default); the Web Risk key's validity is first exercised here, at most one paid call in the first run. S7 minimum permissions are already in the IaC: AcrPull on the registry and Key Vault Secrets User on the single Web Risk secret, plus database role `cbc_worker` with only the 008/009/011 function grants. S8: compare Cost Management after 7 days with section 0.

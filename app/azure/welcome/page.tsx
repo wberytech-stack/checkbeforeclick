@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AzureWelcomeTheme } from "./theme";
+import { AppearanceToggle } from "../../../src/client/AppearanceToggle";
 import { AzureFooter } from "../AzureFooter";
 import { ArrowRight, CheckCircle2, FileSearch, Fingerprint, LockKeyhole, ScanSearch, ShieldCheck } from "lucide-react";
 
@@ -38,8 +39,9 @@ export default function AzureWelcomePage() {
               <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">Security intelligence</span>
             </span>
           </a>
-          <div className="flex flex-wrap items-center gap-3">
-            <a href="/azure" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400">Security Center</a>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <AppearanceToggle />
+            <a href="/azure" className="hidden rounded-lg px-3 py-2 text-sm font-medium sm:inline-block text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400">Security Center</a>
             <a href="/auth/azure/start" className="inline-flex items-center gap-2 rounded-lg border border-blue-600/30 bg-blue-600/10 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-600/20 dark:border-sky-400/40 dark:bg-sky-400/10 dark:text-sky-100 dark:hover:bg-sky-400/20 focus-visible:outline-2 focus-visible:outline-blue-400">
               Sign in <ArrowRight size={15} aria-hidden="true" />
             </a>

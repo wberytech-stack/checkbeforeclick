@@ -293,6 +293,9 @@ export default function AzureScanPage() {
                 ))}
               </div>
               {authState === "checking" && (
+              <span aria-hidden="true" className="cbc-skeleton inline-block h-9 w-24" />
+              )}
+              {authState === "checking" && (
               <noscript>
                 <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold">Sign in</a>
               </noscript>
@@ -414,7 +417,7 @@ export default function AzureScanPage() {
                           <p className={`text-lg font-bold ${isDangerous ? "text-rose-800 dark:text-rose-200" : "text-slate-900 dark:text-white"}`}>{presentation.label}</p>
                           <p className="mt-2 text-sm leading-relaxed text-slate-700 dark:text-slate-200">{presentation.description}</p>
                         </div>
-                      ) : <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">Loading scan status…</p>}
+                      ) : <div role="status" className="mt-4 space-y-3"><span className="sr-only">Loading scan status…</span><div aria-hidden="true" className="cbc-skeleton h-16 w-full" /><div aria-hidden="true" className="cbc-skeleton h-4 w-2/3" /></div>}
                       {scan?.scan.status === "complete" && scan.scan.ai_explanation && (
                         <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-700">
                           <h3 className="font-semibold">Analysis explanation</h3>
@@ -488,7 +491,7 @@ export default function AzureScanPage() {
                 </div>
               </div>
               {historyError && <p role="alert" className="mx-5 mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">{historyError}</p>}
-              {historyBusy ? <p role="status" className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-400">Loading recent scans…</p>
+              {historyBusy ? <div role="status" className="space-y-3 px-5 pb-5"><span className="sr-only">Loading recent scans…</span>{[0, 1, 2].map(i => <div key={i} aria-hidden="true" className="cbc-skeleton h-12 w-full" />)}</div>
                 : history && recentScans.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-300">No scans yet. Analyze your first URL above.</p>
                 : history && filteredHistory.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-300">No recent scans match your filters.</p>
                 : history && <div className="lg:overflow-x-auto">

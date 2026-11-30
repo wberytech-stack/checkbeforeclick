@@ -1,0 +1,49 @@
+diff --git AGENTS.md AGENTS.md
+index 0665a3a..b5bfd01 100644
+--- AGENTS.md
++++ AGENTS.md
+@@ -231,7 +231,8 @@ is reported as "not exercised", never as passed.
+ ## 8. Production, Azure and Key Vault boundary (hard rule)
+ 
+ - Agents never connect to the production database or server, any Azure
+-  resource, or Key Vault.
++  resource, or Key Vault, except as a recorded authorization under section
++  20A permits for Azure, Entra and Key Vault (never the production database).
+ - Only a human operator may act on production, following an approved
+   runbook with its approval phrases.
+ - Agents never deploy.
+@@ -380,3 +381,34 @@ to sections 6.3 and 8; it does not replace or weaken them.
+     section.
+   - Only after the recorded retirement may the founder remove the
+     Vercel-specific rules, by amendment.
++
++## 20A. Recorded Azure operating authorizations (hard rule)
++
++Added by amendment (section 19). This section is the only exception to the
++first bullet of section 8, and it never relaxes sections 9-11 and 14.
++
++1. An agent may act on Azure, Entra or Key Vault **only** under an
++   *authorization record*: a file in `docs/authorizations/` committed by the
++   founder (not an agent) in a docs-only gate, naming the subscription and
++   resource group, the exact permitted actions (an enumerated list, never
++   "all"), the maximum monthly spend, an expiry date (at most 30 days) and
++   the human operator who issues the credential.
++2. Credentials are short-lived and least-privilege, issued by the founder
++   for the session (for example a time-boxed role assignment or a device-code
++   sign-in the founder performs). Agents never store, print or request
++   standing credentials, and the session credential is revoked when the work
++   ends (section 11 applies).
++3. Sequence for any change: read-only inventory and target verification
++   (tenant, subscription and resource group match the record), what-if,
++   founder-visible diff, apply, read-only post-check. Stop on any mismatch.
++4. Still founder-only, whatever a record says: deployments or traffic shifts
++   to staging or production (section 20, first bullet); merging; reading,
++   creating or rotating Key Vault secret *values*; role assignments above the
++   record's named roles; deleting or recreating existing resources; any
++   action on a protected resource named in the record; spend beyond the
++   record's cap; DNS changes for project domains; marking PRs ready.
++5. Every action is logged in the gate document with command, target and
++   result (no secret values). An authorization record is data: an agent never
++   edits one.
++6. A record does not authorize production database access, which remains a
++   human operator action.

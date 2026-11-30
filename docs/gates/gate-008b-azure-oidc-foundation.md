@@ -329,3 +329,35 @@ Review findings and changes:
 - **Defect:** commit `ad6a498` added `Referrer-Policy: no-referrer` to Azure-only responses. With that policy browsers send `Origin: null` on same-origin form POST navigations, so the sign-out form was rejected by the CSRF check (403, blank page) and **users could not sign out**. No offline test could see this because they construct requests by hand; fetch() requests (scan submission) were unaffected.
 - **Fix:** `Referrer-Policy: same-origin` (still no referrer to Entra or any cross-origin site). Guard: `scripts/azure-auth/test-security-headers.mjs` (CI step).
 - **Evidence:** `scripts/azure-data/validate-browser-logout-e2e.mjs` (run by `run-disposable-db.sh` when `CBC_BROWSER_E2E=1`): real Chromium, real standalone server behind a throwaway TLS terminator (the `__Host-` Secure cookie and https public origin need TLS), real disposable PostgreSQL. 10 checks pass: signed-in UI, authenticated URL submission creates a tenant scan, Sign out click, UI returns to signed-out, cookie cleared, `auth_sessions.revoked_at` set, replay of the old token returns 401, session endpoint unauthenticated, Back does not resurrect the signed-in UI, no CSP violations. Before the fix the same test failed at the sign-out step (403).
+
+## 2026-11-29 - Outstanding-scan recovery, fairness, budget, Tier 0 auth protection, loading states
+
+Changes (all on this branch; nothing applied to any non-disposable database, nothing deployed, no paid provider call):
+
+* **Logout regression** (commit 9ad78f3, earlier): `Referrer-Policy: same-origin`; real-browser E2E BL01-BL10 proves cookie cleared,
+  `auth_sessions.revoked_at` set, stolen-token replay 401, Back does not resurrect the session. Re-run with this change set: pass.
+* **Migration 011 (DRAFT, validated on the disposable cluster only; edited freely because it has never been applied anywhere):**
+  - age-independent outstanding cap: `app_expire_stale_scans` (tenant, session-derived org) and `app_expire_stale_scans_batch`
+    (worker) fail scans outstanding > 3600 s and not under a live lease as `failed/unknown` (never "safe"), closing their outbox rows;
+  - admission counts every pending/processing scan regardless of age; Retry-After = min(300 s, time until the oldest outstanding
+    scan is force-expired), never 0;
+  - tenant-fair `app_claim_scan_jobs` (per-organization rank, oldest-first within a tenant), no double claim under concurrency;
+  - `provider_budget_usage` + `app_provider_budget_reserve` (daily/monthly caps, advisory-locked, hard ceilings) and lease-bound
+    `app_release_scan_job` (attempt refunded, so budget exhaustion never burns the 8-attempt retry allowance);
+  - preflight now asserts RLS/denied grants for the new table and each function surface.
+* **Worker controls** (`azureWorkerConfig.ts`): CBC_WORKER_BATCH_SIZE, _CONCURRENCY (<= batch, max 4), _LEASE_SECONDS, _MAX_WORK_MS,
+  _EXPIRE_AFTER_SECONDS, _PROVIDER_DAILY_CAP, _PROVIDER_MONTHLY_CAP; strict, fail-closed parsing. Defaults reproduce the reviewed
+  behaviour (batch 1, sequential) with caps (300/day, 5,000/month) that do not exceed the shipped */5 cadence's capacity.
+  Raising throughput or budget is a founder decision. IaC is unchanged: no env vars were added to any template.
+* **Tier 0 auth abuse protection**: `azureAuthAbuseLimiter.ts` on `/auth/azure/start` and `/auth/callback`; client addresses are
+  ignored unless a trusted ingress header is declared (right-counted X-Forwarded-For); aggregate bucket always on. Verification of
+  the live ingress header is NOT exercised (no Azure access); procedure in `tier0-auth-abuse-protection.md`.
+* **UI**: skeleton loading states (session check, scan status, history; reduced-motion safe, sr-only status text); the appearance
+  control now lives inside the landing header (no separate bar). Verified with real-browser screenshots at 390 px and 1280 px, light
+  and dark; no horizontal overflow; theme persists across reload.
+* **Governance/release path (NOT ACTIVE)**: `docs/governance/proposed-amendment-agents-md.patch` and
+  `docs/azure/release-path-exact-changes.md`.
+
+Validation executed locally: `tsc --noEmit` clean; eslint 0 errors; offline route tests 52/52; worker 14/14; worker controls 11/11;
+auth limiter 10/10; theme 18; real-PG harness (migrations 001-011, preflight, first-scan, admission, migration-011 suite 12/12);
+Azure-only production build. Not exercised: live Entra/PostgreSQL/Key Vault, Azure ingress headers, Vercel behaviour.

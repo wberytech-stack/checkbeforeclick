@@ -11,8 +11,11 @@ Founder-scoped correction for blocker B2 (`docs/azure/ordered-commands-20261129.
 - `validate-compiled-iac.mjs`: worker identity condition must be `provisionWorkerIdentity` or the full three-flag job path; job and grants need all three flags; new parameters default false.
 - Tests: worker IaC regex and 7 new mutations; what-if W05-W07 and NI01-NI13; compiled validator 6 new mutations; deployment-contract ordering checks.
 
+## Schema prerequisite evidence (founder follow-up)
+The job additionally needs `schemaEvidenceSha256` (64 chars; Bicep `length(...) == 64`) and is tagged with it. `verify-schema-011.sql` now ends with a one-line JSON evidence record (database, UTC time, md5 of the installed 011 function bodies, role flags, table/RLS counts). `check-schema-evidence.mjs` validates it offline; `check-cleanstart-whatif.mjs --component worker` requires `--schema-evidence <file>` and a job tag equal to the file's SHA-256. The disposable harness captures real evidence with `psql -o` and asserts it against `schema-011-expected.json`.
+
 ## Limits (stated, not hidden)
-- `schemaPrerequisitesVerified` is an attestation; Bicep cannot query the database and the guard cannot see parameters. Controls: human review, the worker's own `schema_011` refusal to claim, and the guard's pre-existing-identity requirement.
+- The evidence is machine-produced by the database but run by the operator; tooling cannot stop a fabricated file. Controls: the exact-function-body hash, recency, database binding, the guard's tag/hash binding, the worker's own `schema_011` refusal to claim, and the guard's pre-existing-identity requirement.
 - A `Modify` shown for an unchanged identity (what-if noise) is refused fail-closed; review it manually.
 - Not exercised: Bicep compilation locally (CI `compiled-iac` compiles it), live what-if, real Azure behaviour.
 

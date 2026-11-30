@@ -25,10 +25,12 @@ param workerImageSha256 string
 param deployWorker bool = false
 param allowPaidProvider bool = false
 
-// Third opt-in for the SCHEDULED job: the founder attests that cbc_cleanstart exists, migrations 001-011 are applied,
-// scripts/azure-data/verify-schema-011.sql printed "migration 011 prerequisite satisfied", and cbc_worker is mapped to
-// this worker identity. An attestation (Bicep cannot query the database); the worker also refuses to claim without 011.
+// Third and fourth opt-ins for the SCHEDULED job. Bicep cannot query the database, so the binding is evidence-based:
+// schemaEvidenceSha256 is the SHA-256 of the recorded output of scripts/azure-data/verify-schema-011.sql, which
+// check-schema-evidence.mjs validated (database, recency, exact migration-011 function bodies, role flags). The what-if guard
+// requires that file and requires the job's schemaEvidenceSha256 tag to equal its hash. The worker also refuses to claim without 011.
 param schemaPrerequisitesVerified bool = false
+param schemaEvidenceSha256 string = ''
 
 // Stage 1 (identity only, no job, no schedule, no grants): creates the worker identity so that cbc_worker can be mapped
 // and migration 008 applied BEFORE any scheduled execution. Re-running it, or the full deployment, is idempotent.
@@ -53,7 +55,7 @@ param providerDailyCap int = 96
 @maxValue(5000)
 param providerMonthlyCap int = 2000
 
-var enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified
+var enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified && length(schemaEvidenceSha256) == 64
 var enableIdentity = provisionWorkerIdentity || enableJob
 var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0445c86b69e6'
@@ -119,6 +121,7 @@ resource job 'Microsoft.App/jobs@2024-03-01' = if (enableJob) {
   tags: {
     project: 'checkbeforeclick'
     component: 'url-worker'
+    schemaEvidenceSha256: schemaEvidenceSha256
   }
   identity: {
     type: 'UserAssigned'

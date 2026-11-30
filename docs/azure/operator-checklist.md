@@ -4,6 +4,31 @@ For the founder or an approved operator. No agent has Azure, Entra, Vercel or Gi
 Each stage names its approval; none is implied by this document (AGENTS.md 3, 6.3, 8, 9, 20). Reference detail: `release-manifest.md`, `live-acceptance-sequence.md`,
 `gate-008d-cutover-readiness.md`, `gate-008e-private-network.md`, `release-path-exact-changes.md`, `tier0-auth-abuse-protection.md`.
 
+## RELEASE ORDER (authoritative; the numbered sections below are reference detail, executed in THIS order)
+Tick each step only after its evidence exists. Commands: `ordered-commands-20261129.md` ("OC" below). Stop at the first failure. Every step marked **founder** needs your own approval in your own words, naming the environment (and the image digest where one exists).
+
+| # | Step | Who / approval | Evidence kept locally | Commands |
+| --- | --- | --- | --- | --- |
+| R0 | Final SHA chosen; hosted CI green on exactly it; Codex (pending, comment 7264568406, do not re-request) or the alternative review has no open finding | founder | CI links, review record | section 0 below |
+| R1 | Read-only inventory with the PowerShell collector; fill `subscriptionId`/`tenantId` locally; run the collision guard. D1 is closed (existing environment has no VNet): keep the private network | none beyond sign-in | collector directory, `MANIFEST.json` | OC 2; section 1 |
+| R2 | Budget CA$150/month, alerts at CA$100 and CA$125 (alerts only, not a cap) | **founder** (billing change) | portal screenshot | OC 0 |
+| R3 | **Vercel isolation:** create `vercel-production` at the deployed SHA, set Production Branch, verify a docs-only merge makes only a Preview | **founder** | dashboard screenshot | section 2 |
+| R4 | Merge #58 then #59; confirm CI on the merged `master` SHA (this is the deployment commit) | **founder** (names Vercel per AGENTS.md section 20) | merged SHA | section 3 |
+| R5 | Entra authentication on the existing PostgreSQL server (password auth stays); confirm restart behaviour first | **founder** (names the server) | `E6` re-capture | OC 3 |
+| R6 | Private network: what-if, `check-cleanstart-whatif --component network`, human review, apply; read the new default domain (`publicOrigin`) | **founder** | guard output, domain | OC 5 |
+| R7 | **Entra External ID** app registration (redirect `<publicOrigin>/auth/callback`), certificate, three Key Vault secrets (temporary Secrets Officer role, removed after); complete the profile (`publicOrigin`, `oidcIssuer`, `oidcClientId`) | **founder** | issuer, client ID (no secrets) | OC 6 |
+| R8 | Build the web and worker images by digest (build only, no deploy) | **founder** (dispatch) | digests | OC 7; section 6 S1 |
+| R9 | Web: what-if, guard, apply with `minReplicas=0`; `/api/healthz` 200 | **founder** (environment + digest) | guard output, revision | OC 7 |
+| R10 | **Worker identity only** (`provisionWorkerIdentity=true`): what-if, `--component worker-identity`, apply; read its principal ID. No job, no schedule | **founder** | guard output, principal ID | OC 4 (4a) |
+| R11 | **Database initialization**, `cbc_cleanstart` only: create DB and owner role, map `cbc_app` and `cbc_worker` to the two principal IDs, migrations 001-011, issuer row, then `verify-schema-011.sql` captured with `-o`, then `check-schema-evidence.mjs` (prints the evidence hash) | **founder** (names the database) | `schema-011-evidence.json`, hash | OC 8; section 4 |
+| R12 | Customer journey **without the worker**: sign-in with new accounts A and B, submit scans, verify truthful pending wording, isolation, 429 | **founder** | responses, screenshots | section 7 (S5, S6, truthful feedback) |
+| R13 | **Worker activation:** worker what-if with all three flags and `schemaEvidenceSha256`; guard with `--component worker --schema-evidence`; apply; one run; at most one paid call; caps 96/day, 2,000/month | **founder** (environment + digest; spend ceiling) | guard output, job execution log | OC 4 (stage 9), OC 9 |
+| R14 | Customer acceptance: scans reach terminal states, A1-A14 at 375/768/1440 px light and dark, performance (`measure-live-performance.mjs`), Tier 0 ingress-header check, recovery drill, budget-exhaustion wording | **founder** | JSON output, case sheet | section 7 |
+| R15 | Cost check after 7 days against the CA$150 budget; scale-to-zero observed | founder | Cost Management export | OC 9 (S8) |
+| R16 | Optional later: adopt the governance patch; update `.agents` handoff; retire Vercel when decided | **founder** | n/a | `docs/governance/` |
+
+Rollback at any step: section 8. Not exercised anywhere yet: live Entra, PostgreSQL, Key Vault, ingress header, Web Risk, Vercel.
+
 ## 0. Gate before anything else
 - [ ] Final release head chosen: SHA `________`; hosted CI `oidc`, `data-plane`, `compiled-iac` all success on exactly that SHA.
 - [ ] Independent review recorded for every security-sensitive change after `f829f2a` (Codex on that SHA, or the alternative procedure in `independent-review-procedure.md`); open findings: none.

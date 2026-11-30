@@ -65,6 +65,9 @@ jobs:
       - name: Gate 008D clean-start what-if guard and cutover profile (offline, synthetic what-if)
         run: node scripts/azure-data/test-cleanstart-whatif.mjs
 
+      - name: Schema evidence validator (recorded verify-schema-011.sql output; offline)
+        run: node scripts/azure-data/test-schema-evidence.mjs
+
       - name: Azure scheduled worker job IaC safety contract (offline)
         run: node scripts/azure-data/test-worker-job-iac.mjs
 

@@ -136,6 +136,13 @@ fi
 # Deployment prerequisite check (operator script) must pass on a database with 011, and must FAIL after the rollback below.
 echo "verify 011 prerequisite (present)"
 PGPASSWORD="$OWNER_PW" "${PSQL[@]}" -d cbc_test -v ON_ERROR_STOP=1 -f "$ROOT/scripts/azure-data/verify-schema-011.sql"
+# Recorded evidence: captured with psql -o (as the operator will), validated against the committed expected function bodies.
+EVID_FILE="$(mktemp)"
+PGPASSWORD="$OWNER_PW" "${PSQL[@]}" -d cbc_test -v ON_ERROR_STOP=1 -At -o "$EVID_FILE" -f "$ROOT/scripts/azure-data/verify-schema-011.sql" >/dev/null 2>&1
+node "$ROOT/scripts/azure-data/check-schema-evidence.mjs" --evidence "$EVID_FILE" --database cbc_test --max-age-hours 1
+node "$ROOT/scripts/azure-data/test-schema-evidence.mjs" "$EVID_FILE"
+if node "$ROOT/scripts/azure-data/check-schema-evidence.mjs" --evidence "$EVID_FILE" --database cbc_cleanstart >/dev/null 2>&1; then echo "FAIL: evidence for cbc_test accepted as cbc_cleanstart"; exit 1; fi
+rm -f "$EVID_FILE"
 
 # Rollback rehearsal for 011 (disposable cluster only; runs LAST because it removes the 011 objects).
 echo "rehearse 011 rollback"

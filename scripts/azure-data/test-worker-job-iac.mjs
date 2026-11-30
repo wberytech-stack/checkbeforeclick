@@ -14,7 +14,9 @@ const checks = [
   ['monthly cap reaches the worker', /name: 'CBC_WORKER_PROVIDER_MONTHLY_CAP'\s+value: string\(providerMonthlyCap\)/],
   ['five-minute schedule is the default', /param scheduleCron string = '\*\/5 \* \* \* \*'/],
   ['paid-provider opt-in defaults off', /param allowPaidProvider bool = false/],
-  ['all three opt-ins required for the job', /var enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified\n/],
+  ['all three opt-ins required for the job', /var enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified && length\(schemaEvidenceSha256\) == 64\n/],
+  ['evidence hash defaults empty (identity-only stage supplies none)', /param schemaEvidenceSha256 string = ''/],
+  ['job tagged with the evidence hash', /component: 'url-worker'\s+schemaEvidenceSha256: schemaEvidenceSha256/],
   ['schema attestation defaults off', /param schemaPrerequisitesVerified bool = false/],
   ['identity-only stage defaults off', /param provisionWorkerIdentity bool = false/],
   ['identity gate is exactly identity-only OR full job', /var enableIdentity = provisionWorkerIdentity \|\| enableJob\n/],
@@ -56,6 +58,10 @@ assert.doesNotMatch(source, /\b(password|adminUserEnabled|SUPABASE_SERVICE_ROLE_
 assert.doesNotMatch(source, /name: 'CBC_WEB_RISK_API_KEY'\s+value:/, 'Provider key must not be plain text');
 
 const mutations = [
+  ['job without evidence hash', s => s.replace(' && length(schemaEvidenceSha256) == 64', '')],
+  ['evidence length check weakened', s => s.replace('length(schemaEvidenceSha256) == 64', 'length(schemaEvidenceSha256) >= 0')],
+  ['evidence tag dropped', s => s.replace('    schemaEvidenceSha256: schemaEvidenceSha256\n','')],
+  ['evidence param defaulted to a value', s => s.replace("param schemaEvidenceSha256 string = ''", "param schemaEvidenceSha256 string = '"+'0'.repeat(64)+"'")],
   ['job without schema attestation', s => s.replace('deployWorker && allowPaidProvider && schemaPrerequisitesVerified', 'deployWorker && allowPaidProvider')],
   ['schema attestation defaults on', s => s.replace('param schemaPrerequisitesVerified bool = false', 'param schemaPrerequisitesVerified bool = true')],
   ['identity stage defaults on', s => s.replace('param provisionWorkerIdentity bool = false', 'param provisionWorkerIdentity bool = true')],

@@ -40,3 +40,28 @@ BEGIN
   RAISE NOTICE 'migration 011 prerequisite satisfied';
 END
 $verify$;
+
+-- Recorded evidence (Gate 008F follow-up). Reached ONLY if the check above passed (ON_ERROR_STOP=1 aborts on the exception).
+-- Capture it with psql's own output option so no shell re-encodes it, then validate it offline:
+--   psql "<owner connection>" -v ON_ERROR_STOP=1 -At -o schema-011-evidence.json -f scripts/azure-data/verify-schema-011.sql
+--   node scripts/azure-data/check-schema-evidence.mjs --evidence schema-011-evidence.json
+-- It holds no secrets: database name, server version, UTC time, md5 of the installed function bodies, role flags.
+SELECT json_build_object(
+  'schema', 'cbc.schema-evidence.v1',
+  'script', 'verify-schema-011.sql',
+  'result', 'pass',
+  'database', current_database(),
+  'serverVersion', current_setting('server_version'),
+  'checkedAtUtc', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+  'functions', (SELECT json_object_agg(p.proname, md5(replace(p.prosrc, E'\r', '')) ORDER BY p.proname)
+                  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                 WHERE n.nspname = 'public' AND p.proname IN ('app_expire_stale_scans', 'app_expire_stale_scans_batch', 'app_expire_stale_scans_internal',
+                       'app_provider_budget_reserve', 'app_release_scan_job', 'app_claim_scan_jobs', 'app_complete_scan_job')),
+  'roles', (SELECT json_object_agg(rolname, json_build_object('login', rolcanlogin, 'super', rolsuper, 'createdb', rolcreatedb,
+                       'createrole', rolcreaterole, 'bypassrls', rolbypassrls, 'inherit', rolinherit) ORDER BY rolname)
+              FROM pg_roles WHERE rolname IN ('cbc_app', 'cbc_worker')),
+  'workerMemberOfApp', pg_has_role('cbc_worker', 'cbc_app', 'MEMBER'),
+  'appMemberOfWorker', pg_has_role('cbc_app', 'cbc_worker', 'MEMBER'),
+  'tables', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')),
+  'rlsTables', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relrowsecurity)
+)::text;

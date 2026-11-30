@@ -13,6 +13,7 @@
 //   the what-if shows concrete principal GUIDs instead of the unresolved compiled expression.
 //   node scripts/azure-data/check-cleanstart-whatif.mjs --compiled-drift --web <web.arm.json> --worker <worker.arm.json> --network <net.arm.json>
 import { readFileSync } from "node:fs";
+import { checkSchemaEvidence } from "./check-schema-evidence.mjs";
 
 export const ROLE = {
   acrPull: "7f951dda-4ed3-4680-a7ca-43fe172d538d",
@@ -187,7 +188,7 @@ export function principalBinding(value, { param, identityName, identityId, known
 // A new identity's clientId is unknown at what-if time: accept a GUID or an unresolved reference to that identity.
 const identityRef = (v, identityName) => (typeof v === "string" && (GUID.test(v) || (v.startsWith("[") && v.includes(identityName))));
 
-export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId }) {
+export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId, schemaEvidence, schemaMaxAgeHours = 24, now = Date.now() }) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
   problems.push(...validateProfile(p, { requireComplete: true }));
@@ -234,6 +235,16 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     roleWant.push([ids.registry, ROLE.acrPull], [ids.secret(p.worker.webRiskSecretName), ROLE.kvSecretsUser]);
   }
 
+  // Gate 008F follow-up: activating the scheduled worker requires RECORDED successful verify-schema-011.sql output, not an attestation.
+  let evidenceSha = null;
+  if (enabled && component === "worker") {
+    need(Buffer.isBuffer(schemaEvidence), "schema evidence (recorded verify-schema-011.sql output, --schema-evidence) is required before the scheduled worker may be activated");
+    if (Buffer.isBuffer(schemaEvidence)) {
+      const ev = checkSchemaEvidence(schemaEvidence, { database: p.database.name, maxAgeHours: schemaMaxAgeHours, now });
+      for (const x of ev.problems) need(false, "schema evidence: " + x);
+      evidenceSha = ev.sha256;
+    }
+  }
   const seen = new Set();
   const roleSeen = [];
   const workerIdentityChange = changes.find((c) => lc(c?.resourceId) === lc(ids.workerIdentity));
@@ -271,7 +282,7 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     if (!kind) continue;
     seen.add(lc(id));
     if (kind === "web") problems.push(...checkWebApp(p, ids, c.after, imageDigest));
-    if (kind === "job") problems.push(...checkWorkerJob(p, ids, c.after, imageDigest));
+    if (kind === "job") { problems.push(...checkWorkerJob(p, ids, c.after, imageDigest)); need(evidenceSha !== null && c?.after?.tags?.schemaEvidenceSha256 === evidenceSha, "the job's schemaEvidenceSha256 tag must equal the SHA-256 of the validated schema evidence file"); }
     if (component === "network") problems.push(...checkNetworkResource(kind, p, ids, c.after));
   }
   if (enabled && component === "worker-identity" && workerIdentityChange && ["NoChange", "Ignore"].includes(workerIdentityChange.changeType)) seen.add(lc(ids.workerIdentity)); // idempotent re-run
@@ -459,11 +470,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),
-    { component, enabled: enabledRaw === "true", imageDigest: arg("image-digest"), principalId: arg("principal-id") });
+    { component, enabled: enabledRaw === "true", imageDigest: arg("image-digest"), principalId: arg("principal-id"),
+      schemaEvidence: arg("schema-evidence") ? readFileSync(arg("schema-evidence")) : undefined, schemaMaxAgeHours: Number(arg("schema-max-age-hours") ?? 24) });
   for (const s of summary) console.log("  " + s);
   if (problems.length) {
     for (const x of problems) console.error("REFUSE: " + x);

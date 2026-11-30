@@ -4,6 +4,8 @@
 // Run: node scripts/azure-data/test-cleanstart-whatif.mjs
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { EXPECTED as EXP_SCHEMA } from "./check-schema-evidence.mjs";
 import { checkWhatIf, validateProfile, expectedIds, ROLE, COMPILED_PRINCIPAL, checkCompiledPrincipals, checkCompiledNetwork, parseCidr } from "./check-cleanstart-whatif.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
@@ -107,7 +109,18 @@ const webWhatIf = () => ({
     { resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001`, changeType: "Ignore" },
   ],
 });
+// Gate 008F follow-up: recorded verify-schema-011.sql evidence bound to the job by SHA-256.
+const EV_NOW = Date.parse("2026-12-01T12:00:00Z");
+const evidenceRecord = () => ({
+  schema: "cbc.schema-evidence.v1", script: "verify-schema-011.sql", result: "pass", database: "cbc_cleanstart", serverVersion: "16.4", checkedAtUtc: "2026-12-01T10:00:00Z",
+  functions: { ...EXP_SCHEMA.functions },
+  roles: { cbc_app: { login: true, super: false, createdb: false, createrole: false, bypassrls: false, inherit: true }, cbc_worker: { login: true, super: false, createdb: false, createrole: false, bypassrls: false, inherit: false } },
+  workerMemberOfApp: false, appMemberOfWorker: false, tables: EXP_SCHEMA.tables, rlsTables: EXP_SCHEMA.rlsTables,
+});
+const EVIDENCE = Buffer.from(JSON.stringify(evidenceRecord()));
+const EVIDENCE_SHA = createHash("sha256").update(EVIDENCE).digest("hex");
 const workerAfter = () => ({
+  tags: { project: "checkbeforeclick", component: "url-worker", schemaEvidenceSha256: EVIDENCE_SHA },
   identity: { type: "UserAssigned", userAssignedIdentities: { [ids.workerIdentity]: {} } },
   properties: {
     environmentId: ids.newEnvironment,
@@ -136,7 +149,7 @@ const workerWhatIf = () => ({
     { resourceId: ids.workerJob, changeType: "Create", after: workerAfter() },
   ],
 });
-const run = (w, component = "web", enabled = true, digest = DIGEST, profile = p, principalId = undefined) => checkWhatIf(profile, w, { component, enabled, imageDigest: digest, principalId }).problems;
+const run = (w, component = "web", enabled = true, digest = DIGEST, profile = p, principalId = undefined, evidence = (component === "worker" && enabled ? EVIDENCE : undefined)) => checkWhatIf(profile, w, { component, enabled, imageDigest: digest, principalId, schemaEvidence: evidence, now: EV_NOW }).problems;
 
 // ---------------------------------------------------------------- positives
 check("W01 exact web provisioning what-if is accepted", run(webWhatIf()).length === 0, run(webWhatIf()).join("; "));
@@ -149,6 +162,7 @@ check("W04 deployWeb=false what-if that would still create something is refused"
 const identityWhatIf = (changeType = "Create") => ({ status: "Succeeded", potentialChanges: [], diagnostics: [], changes: [{ resourceId: ids.workerIdentity, changeType }] });
 check("W05 identity-only worker stage (Create, no digest needed) is accepted", run(identityWhatIf(), "worker-identity", true, undefined).length === 0, run(identityWhatIf(), "worker-identity", true, undefined).join("; "));
 check("W06 identity-only re-run (NoChange) is idempotent and accepted", run(identityWhatIf("NoChange"), "worker-identity", true, undefined).length === 0, run(identityWhatIf("NoChange"), "worker-identity", true, undefined).join("; "));
+check("W09 identity-only stage needs no schema evidence", run(identityWhatIf(), "worker-identity", true, undefined).length === 0);
 check("W08 worker job deployment over an identity reported as Ignore is accepted", run((() => { const w = workerWhatIf(); w.changes[0].changeType = "Ignore"; return w; })(), "worker").length === 0);
 check("W07 worker job deployment over the pre-existing identity (NoChange) is accepted", run(workerWhatIf(), "worker").length === 0);
 
@@ -368,6 +382,13 @@ const netNegatives = [
   ["NI11 identity-only stage with an empty change list while enabled", () => run({ status: "Succeeded", changes: [] }, "worker-identity", true, undefined)],
   ["NI12 identity-only stage disabled but would still create the identity", () => run(identityWhatIf(), "worker-identity", false, undefined)],
   ["NI13 identity stage placed outside the resource group", () => run(mutate(identityWhatIf, (w) => { w.changes[0].resourceId = "/subscriptions/" + p.subscriptionId + "/resourceGroups/other-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/" + p.worker.workerIdentityName; }), "worker-identity", true, undefined)],
+  ["NE01 worker job without any schema evidence", () => run(workerWhatIf(), "worker", true, DIGEST, p, undefined, null)],
+  ["NE02 worker job with evidence for another database", () => { const r = evidenceRecord(); r.database = "cbc_prod"; const b = Buffer.from(JSON.stringify(r)); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
+  ["NE03 worker job with stale evidence", () => { const r = evidenceRecord(); r.checkedAtUtc = "2026-11-29T00:00:00Z"; const b = Buffer.from(JSON.stringify(r)); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
+  ["NE04 worker job whose tag does not match the evidence file hash", () => run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = "0".repeat(64); }), "worker")],
+  ["NE05 worker job with no evidence tag", () => run(mutate(workerWhatIf, (w) => { delete job(w).tags.schemaEvidenceSha256; }), "worker")],
+  ["NE06 worker job with evidence from a database lacking migration 011", () => { const r = evidenceRecord(); delete r.functions.app_provider_budget_reserve; const b = Buffer.from(JSON.stringify(r)); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
+  ["NE07 worker job with evidence that is the DO-block notice text only", () => { const b = Buffer.from("migration 011 prerequisite satisfied"); return run(mutate(workerWhatIf, (w) => { job(w).tags.schemaEvidenceSha256 = createHash("sha256").update(b).digest("hex"); }), "worker", true, DIGEST, p, undefined, b); }],
   ["NI14 job deployment with an identity entry reported as lower-case nochange", () => run(mutate(workerWhatIf, (w) => { w.changes[0].changeType = "nochange"; }), "worker")],
   ["NI15 identity-only stage with a duplicate identity entry", () => run(mutate(identityWhatIf, (w) => { w.changes.push({ resourceId: ids.workerIdentity.toUpperCase(), changeType: "NoChange" }); }), "worker-identity", true, undefined)],
   ["NI16 identity-only stage with lower-case create", () => run(identityWhatIf("create"), "worker-identity", true, undefined)],

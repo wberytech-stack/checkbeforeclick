@@ -66,13 +66,14 @@ Implemented in `azure-url-worker-job.bicep` and the guard; see `docs/gates/gate-
 | --- | --- | --- | --- |
 | 4a identity only | `provisionWorkerIdentity=true` (job flags false) | `id-cbc-azworker-cc-001` only: no job, schedule, role assignment or provider access | `--component worker-identity --enabled true` (no digest) |
 | 8 database | n/a | `cbc_worker` mapped to that identity, migrations 001-011, `verify-schema-011.sql` | n/a |
-| 9 job | `deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true workerImageSha256=<hex>` | role assignments and the scheduled job; the identity must already exist unchanged | `--component worker --enabled true --image-digest <hex>` (+ `--principal-id`) |
+| 9 job | `deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true schemaEvidenceSha256=<hash of the recorded verify-schema-011.sql output> workerImageSha256=<hex>` | role assignments and the scheduled job; the identity must already exist unchanged | `--component worker --enabled true --image-digest <hex> --schema-evidence schema-011-evidence.json` (+ `--principal-id`) |
 
 Stage 9 commands (same `$K`, with the job flags instead of `provisionWorkerIdentity`):
 ```powershell
-$J = $K.Replace(' provisionWorkerIdentity=true',' deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true')
+$EV = (node scripts/azure-data/check-schema-evidence.mjs --evidence schema-011-evidence.json) -replace '.*schemaEvidenceSha256=',''   # refuses unless the evidence is valid
+$J = $K.Replace(' provisionWorkerIdentity=true'," deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true schemaEvidenceSha256=$EV")
 az deployment group what-if -g $RG -f infra/azure/hosting/azure-url-worker-job.bicep -p $J.Split(' ') --no-pretty-print -o json > whatif-worker.json
-node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker --enabled true --whatif whatif-worker.json --image-digest <64 hex> --principal-id <worker principalId>
+node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker --enabled true --whatif whatif-worker.json --image-digest <64 hex> --principal-id <worker principalId> --schema-evidence schema-011-evidence.json
 ```
 
 ```powershell
@@ -81,7 +82,7 @@ az deployment group what-if -g $RG -f infra/azure/hosting/azure-url-worker-job.b
 node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker-identity --enabled true --whatif whatif-worker-identity.json
 az identity show -g $RG -n id-cbc-azworker-cc-001 --query principalId -o tsv      # after the approved apply: input to stage 8
 ```
-`schemaPrerequisitesVerified=true` is your attestation that `cbc_cleanstart` exists, 001-011 are applied, `verify-schema-011.sql` printed `migration 011 prerequisite satisfied` and `cbc_worker` is mapped. Bicep cannot check this; the guard cannot see parameters, so the human review of the stage-9 command is the control, and the worker independently refuses to claim without 011. Re-running 4a is idempotent (`NoChange`). Provider caps stay 96/day and 2,000/month.
+**The schema prerequisite is recorded evidence, not an attestation.** Stage 8 produces `schema-011-evidence.json` (the database's own one-line output of `verify-schema-011.sql`). `check-schema-evidence.mjs` accepts it only if it is for `cbc_cleanstart` (never `cbc_prod`), under 24 hours old, carries the exact migration-011 function bodies (md5 against `schema-011-expected.json`, which the disposable harness re-derives on every CI run), shows `cbc_app` and `cbc_worker` unprivileged and unrelated, and the table and RLS counts match. Its SHA-256 becomes `schemaEvidenceSha256`; Bicep refuses the job unless it is 64 characters, the job is tagged with it, and the what-if guard requires the evidence file and a tag equal to its hash. `schemaPrerequisitesVerified=true` is now only the explicit opt-in. Limits: a determined operator who fabricates the file is not stopped by tooling (the file is produced by running a script as you); the worker itself still refuses to claim without 011. Re-running 4a is idempotent (`NoChange`). Provider caps stay 96/day and 2,000/month.
 
 ## 5. Network (approval: founder; the founder's own identity applies, the deployer role is not expanded)
 
@@ -131,7 +132,8 @@ psql "$C dbname=postgres" -v ON_ERROR_STOP=1 -c "SELECT * FROM pgaadauth_create_
 $env:PGOPTIONS = "-c role=cbc_owner"
 Get-ChildItem infra/db/migrations/0*.sql | Sort-Object Name | ForEach-Object { psql "$C dbname=cbc_cleanstart" -v ON_ERROR_STOP=1 --single-transaction -f $_.FullName; if ($LASTEXITCODE) { throw "stop at $($_.Name)" } }
 psql "$C dbname=cbc_cleanstart" -v ON_ERROR_STOP=1 -c "INSERT INTO public.trusted_identity_issuers(issuer, description) VALUES ('<issuer>','CBC Entra External ID')"
-psql "$C dbname=cbc_cleanstart" -v ON_ERROR_STOP=1 -f scripts/azure-data/verify-schema-011.sql    # must print: migration 011 prerequisite satisfied
+psql "$C dbname=cbc_cleanstart" -v ON_ERROR_STOP=1 -At -o schema-011-evidence.json -f scripts/azure-data/verify-schema-011.sql   # aborts on any missing prerequisite; writes the evidence
+node scripts/azure-data/check-schema-evidence.mjs --evidence schema-011-evidence.json   # must print: schema evidence accepted. schemaEvidenceSha256=<hash>
 Remove-Item Env:PGPASSWORD, Env:PGOPTIONS
 ```
 Every command names `postgres` or `cbc_cleanstart`; none names `cbc_prod`. Roles are server-wide: see the residual in `inventory-reconciliation-20261129.md` section 4a. Rollback before users exist: `DROP DATABASE cbc_cleanstart`, then drop the three roles.

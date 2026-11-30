@@ -31,6 +31,9 @@ const expandCondition = (condition, variables = {}) => {
 const isGuarded = (condition, parameter, variables = {}) =>
   expandCondition(condition, variables).includes("parameters('" + parameter + "')");
 
+const EVIDENCE_FRAGMENT = "equals(length(parameters('schemaEvidenceSha256')),64)";
+const flatten = (e) => e.replace(/[\[\]\s]/g, '');
+
 const findNamed = (obj, key, value, found = []) => {
   if (!obj || typeof obj !== 'object') return found;
   if (obj[key] === value) found.push(obj);
@@ -56,6 +59,7 @@ function validate(template, kind) {
   else {
     paramDefault(template, 'allowPaidProvider', false);
     paramDefault(template, 'schemaPrerequisitesVerified', false);
+    paramDefault(template, 'schemaEvidenceSha256', '');
     paramDefault(template, 'provisionWorkerIdentity', false);
   }
   const vars = template.variables ?? {};
@@ -72,14 +76,17 @@ function validate(template, kind) {
       const flat = expression.replace(/[\[\]\s]/g, '');
       assert.match(flat, /^or\(parameters\('provisionWorkerIdentity'\),and\(/, 'Worker identity condition must be or(provisionWorkerIdentity, and(...))');
       assert.equal((flat.match(/\bor\(/g) ?? []).length, 1, 'Worker identity condition may contain exactly one OR');
-      assert.doesNotMatch(flat, /\bnot\(|\bequals\(|\bempty\(/, 'Worker identity condition must not negate or compare');
+      assert.ok(flat.includes(EVIDENCE_FRAGMENT), 'Worker identity full-deployment path must still require the 64-character schema evidence hash');
+      assert.doesNotMatch(flat.split(EVIDENCE_FRAGMENT).join(''), /\bnot\(|\bequals\(|\bempty\(/, 'Worker identity condition must not negate or compare');
       continue;
     }
     assert.ok(isGuarded(resource.condition, gate, vars), 'Resource ' + resource.type + ' is not guarded by ' + gate);
     if (kind === 'worker') {
       assert.ok(isGuarded(resource.condition, 'schemaPrerequisitesVerified', vars), resource.type + ' can deploy without the schema-prerequisite attestation');
       assert.doesNotMatch(expandCondition(resource.condition, vars), /UNRESOLVED_VARIABLE/, 'Unresolved condition variable');
-      assert.doesNotMatch(expandCondition(resource.condition, vars), /\bnot\(|\bequals\(/, resource.type + ' condition must not negate a flag');
+      const flatJob = flatten(expandCondition(resource.condition, vars));
+      assert.ok(flatJob.includes(EVIDENCE_FRAGMENT), resource.type + ' can deploy without the 64-character schema evidence hash');
+      assert.doesNotMatch(flatJob.split(EVIDENCE_FRAGMENT).join(''), /\bnot\(|\bequals\(/, resource.type + ' condition must not negate a flag');
       assert.ok(isGuarded(resource.condition, 'allowPaidProvider', vars), resource.type + ' can deploy without paid-provider opt-in');
       const expression = expandCondition(resource.condition, vars);
       assert.match(expression, /\band\(/, 'Worker must require both approvals simultaneously');
@@ -145,8 +152,8 @@ if (process.argv[2] === '--self-test') {
   mutate((t) => { t.resources[5].properties.template.containers[0].env.push({ name: 'SUPABASE_SERVICE_ROLE_KEY' }); });
   const worker = structuredClone(base);
   worker.resources.splice(3, 2); // Worker has only its own provider secret, not web client credentials.
-  worker.parameters = { deployWorker: { defaultValue: false }, allowPaidProvider: { defaultValue: false }, schemaPrerequisitesVerified: { defaultValue: false }, provisionWorkerIdentity: { defaultValue: false } };
-  worker.variables = { enableJob: "[and(parameters('deployWorker'), parameters('allowPaidProvider'), parameters('schemaPrerequisitesVerified'))]", enableIdentity: "[or(parameters('provisionWorkerIdentity'), variables('enableJob'))]" };
+  worker.parameters = { deployWorker: { defaultValue: false }, allowPaidProvider: { defaultValue: false }, schemaPrerequisitesVerified: { defaultValue: false }, schemaEvidenceSha256: { defaultValue: '' }, provisionWorkerIdentity: { defaultValue: false } };
+  worker.variables = { enableJob: "[and(parameters('deployWorker'), parameters('allowPaidProvider'), parameters('schemaPrerequisitesVerified'), equals(length(parameters('schemaEvidenceSha256')), 64))]", enableIdentity: "[or(parameters('provisionWorkerIdentity'), variables('enableJob'))]" };
   for (const resource of worker.resources) resource.condition = "[variables('enableJob')]";
   worker.resources[0].condition = "[variables('enableIdentity')]";
   worker.resources[3].type = 'Microsoft.App/jobs';
@@ -158,6 +165,9 @@ if (process.argv[2] === '--self-test') {
   const mutateWorker = (fn) => { const copy = structuredClone(worker); fn(copy); assert.throws(() => validate(copy, 'worker')); };
   mutateWorker((t) => { t.parameters.allowPaidProvider.defaultValue = true; });
   mutateWorker((t) => { t.variables.enableJob = "[or(parameters('deployWorker'), parameters('allowPaidProvider'))]"; });
+  mutateWorker((t) => { t.parameters.schemaEvidenceSha256.defaultValue = '0'.repeat(64); });
+  mutateWorker((t) => { t.variables.enableJob = "[and(parameters('deployWorker'), parameters('allowPaidProvider'), parameters('schemaPrerequisitesVerified'))]"; });
+  mutateWorker((t) => { t.variables.enableJob = "[and(parameters('deployWorker'), parameters('allowPaidProvider'), parameters('schemaPrerequisitesVerified'), equals(length(parameters('schemaEvidenceSha256')), 0))]"; });
   mutateWorker((t) => { t.parameters.schemaPrerequisitesVerified.defaultValue = true; });
   mutateWorker((t) => { t.parameters.provisionWorkerIdentity.defaultValue = true; });
   mutateWorker((t) => { t.variables.enableJob = "[and(parameters('deployWorker'), parameters('allowPaidProvider'))]"; });
@@ -169,7 +179,7 @@ if (process.argv[2] === '--self-test') {
   mutateWorker((t) => { t.variables.enableIdentity = "[or(parameters('deployWorker'), parameters('provisionWorkerIdentity'), and(parameters('deployWorker'), parameters('allowPaidProvider'), parameters('schemaPrerequisitesVerified')))]"; });
   mutateWorker((t) => { t.resources[3].properties.configuration.replicaRetryLimit = 10; });
   mutateWorker((t) => { t.resources[3].properties.configuration.scheduleTriggerConfig.parallelism = 2; });
-  console.log('Compiled ARM contract: 2 positive fixtures and 19 negative mutations passed (offline)');
+  console.log('Compiled ARM contract: 2 positive fixtures and 22 negative mutations passed (offline)');
 } else {
   assert.equal(process.argv.length, 4, 'Usage: node validate-compiled-iac.mjs <web.json> <worker.json>');
   const web = JSON.parse(readFileSync(process.argv[2], 'utf8'));

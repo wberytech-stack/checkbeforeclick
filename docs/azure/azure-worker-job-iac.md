@@ -23,9 +23,10 @@ measuring the polling/latency tradeoff.
 
 ## Safe-by-default contract
 
-`deployWorker`, `allowPaidProvider` and `schemaPrerequisitesVerified` (attestation
-that migrations 001-011 are applied and `cbc_worker` is mapped) default to `false`.
-The job, its grants and its schedule exist only if **all three** are true;
+`deployWorker`, `allowPaidProvider` and `schemaPrerequisitesVerified` default to
+`false`, and `schemaEvidenceSha256` (hash of the recorded, validated
+`verify-schema-011.sql` output) defaults empty. The job, its grants and its
+schedule exist only if **all three flags are true and the hash is 64 characters**;
 `provisionWorkerIdentity` (default `false`) creates the identity alone.
 Even a dry-run/what-if is founder-only under AGENTS.md. These flags are not
 billing authorization. Enabling a scheduled job can incur Azure compute,

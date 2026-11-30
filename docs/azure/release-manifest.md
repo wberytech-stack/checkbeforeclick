@@ -8,7 +8,7 @@ merge, deployment, migration application, configuration and paid provider calls 
 | --- | --- |
 | Repository | wberytech-stack/checkbeforeclick |
 | Candidate branch / PR | `gate-008b-azure-oidc-foundation` / draft PR #59 (base `master`) |
-| Candidate code commit | see section 7 (final head is recorded there after the freeze fixes; later commits may only add docs; re-confirm before approval) |
+| Candidate code commit | `659dbbfc8327376069a4b70dd747160bab5e86a8` (hosted CI green on this exact SHA: `oidc`, `data-plane`, `compiled-iac`; any later commit on the branch is docs-only, re-confirm before approval) |
 | `master` at preparation | `c8c4d6ba95c15003b054cc6980cdb8e0694fa38c` |
 | Companion PR | draft PR #58 (`gate-008a-azure-data-plane`, head `8641e3b`); #59 carries a temporary copy of the PG pool from #58. Merge #58 first, then #59 |
 | Pre-merge gate | final-SHA CI green; Codex review of the final SHA (request comment 7264568406 pending); founder approval naming Vercel (see `release-path-exact-changes.md`) |

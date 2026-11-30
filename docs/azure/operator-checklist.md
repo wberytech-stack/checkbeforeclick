@@ -9,11 +9,40 @@ Each stage names its approval; none is implied by this document (AGENTS.md 3, 6.
 - [ ] Independent review recorded for every security-sensitive change after `f829f2a` (Codex on that SHA, or the alternative procedure in `independent-review-procedure.md`); open findings: none.
 - [ ] Approvals in hand, in your own words: merge #58 then #59; staging migrations; staging deployment (names image digest); spend cap for provider calls.
 
-## 1. Azure inventory (read-only) — approval: none beyond your own sign-in
-- [ ] `az login`; `az account set` to the intended subscription.
-- [ ] `bash scripts/azure-hosting/inventory-readonly.sh ./cbc-inventory-<date>` (show/list only; output is git-ignored). Add E9 cost from Cost Management.
-- [ ] Accept: subscription/tenant match `cutover-profile.json`; the 8 protected resources exist unchanged; Key Vault RBAC mode; PostgreSQL 16 with Entra auth; `cbc_cleanstart` absent; no unknown deployments; no pre-existing duplicate DNS zone/address overlap (008E N1–N7).
-- [ ] Fill `cutover-profile.json` REQUIRED fields; run `check-deployment-name-collisions.mjs` and `check-cleanstart-whatif.mjs` offline.
+## 1. Azure inventory (read-only) — approval: none beyond your own sign-in. THIS IS THE IMMEDIATE STEP.
+**Secure authentication (do this yourself; no agent ever receives a credential):**
+- Use your own workstation with the Azure CLI (`az version` >= 2.60). Sign in as the founder account with MFA: `az login --tenant <your-tenant-id-or-domain>` (browser) or, on a machine without a browser, `az login --use-device-code` and enter the code only at `https://microsoft.com/devicelogin` on a device you control.
+- Never paste passwords, one-time codes, device codes, access tokens, Key Vault values, connection strings or certificates into chat, tickets or files in the repository. The commands below are read-only and print none of those.
+- Pick the subscription explicitly: `az account list -o table`, then `az account set --subscription <name-or-id>`.
+- When finished: `az logout`. Output stays in a local folder that is git-ignored (`cbc-inventory*/`); delete it when no longer needed.
+- Sharing results with the agent is optional and limited to the non-secret files named in "What to send" below.
+
+**Commands (one script, show/list only; guarded by `test-inventory-readonly.mjs`):**
+```bash
+az account show -o table                       # confirm the right tenant/subscription before anything else
+bash scripts/azure-hosting/inventory-readonly.sh ./cbc-inventory-$(date -u +%Y%m%d)
+```
+Each line prints `ok <name>` or `FAIL <name> (see <dir>/<name>.err)`. A `FAIL` with an authorization error means your account lacks Reader on that scope: stop and fix access (do not use a broader role than Reader for this step). Then add **E9 (cost)** in the Portal: Cost Management -> Cost analysis -> month to date, grouped by resource; save a screenshot or CSV locally.
+
+**Expected results (any difference is a stop, not a guess):**
+| File | Expect |
+| --- | --- |
+| `E1-account.json` | `state: "Enabled"`, `tenantId` and `id` (subscription) are the ones you intend; user is your founder account |
+| `E2-resources.json` | the 8 protected resources, exact names/types: `ca-cbc-web-stg-cc-001` (containerApps), `cae-cbc-prod-cc-001` (managedEnvironments), `crcbcprodcc001` (registries), `kv-cbc-prod-cc-001` (vaults), `pg-cbc-prod-cc-001` (flexibleServers), `id-cbc-web-cc-001` and `id-cbc-deploy-cc-001` (userAssignedIdentities), `log-cbc-prod-cc-001` (workspaces). **None** of the proposed new names (`id-cbc-azweb-cc-001`, `ca-cbc-azweb-cc-001`, `id-cbc-azworker-cc-001`, `caj-cbc-urlworker-cc-001`, `vnet-cbc-azweb-cc-001`, `cae-cbc-azweb-cc-001`, `pe-cbc-pg-cc-001`) |
+| `E3-environment.json` | `{"domain": "<random>.canadacentral.azurecontainerapps.io", "state": "Succeeded"}`; keep the domain: it fixes the public origin of the *existing* environment (the new web app lives in the NEW environment created at S2a, whose domain is known only after that stage) |
+| `E4-kv-rbac.json` | `true` (RBAC authorization). `false` = stop: the per-secret role assignments in the IaC would not apply |
+| `E5-kv-secret-names.json` | names only. Expect `cbc-shared-google-web-risk-api-key` if the Web Risk key exists; the three `cbc-azweb-oidc-*` secrets are **absent** until stage 5 |
+| `E6-postgres.json` | `{"v": "16", "auth": {"activeDirectoryAuth": "Enabled", ...}, "state": "Ready", "sku": "<sku>"}`. Entra auth `Disabled` = stop |
+| `E7-databases.json` | system databases plus existing ones; **`cbc_cleanstart` must be absent** |
+| `E8-kv-roles.json` | review every vault-wide assignment (the template cannot revoke them); note any that include the legacy web identity |
+| `E10-deployments.json` | only deployments you recognise; `Succeeded` states |
+| `E11-containerapps.json` | the legacy staging app only (`ca-cbc-web-stg-cc-001`) |
+| `E12-jobs.json` | empty list `[]` (no worker job yet) |
+
+**What to send (optional):** E1 (tenant/subscription IDs are identifiers, not secrets, and the profile needs them), E2, E3, E4, E5, E6, E7, E10-E12, and your decision on any E8 finding. Not E9 unless you want a cost review. The agent then fills `infra/azure/cleanstart/cutover-profile.json` and runs, offline, `check-deployment-name-collisions.mjs` and `check-cleanstart-whatif.mjs`. It cannot verify anything it was not sent; missing files are reported "not exercised".
+- [ ] All expectations above met, or each deviation explained and approved by you.
+- [ ] Network prerequisites N1-N7 from `gate-008e-private-network.md` captured (read-only).
+- [ ] `cutover-profile.json` REQUIRED fields filled; collision and what-if guards pass.
 
 ## 2. Vercel release isolation — approval: founder (dashboard change; merge statement)
 - [ ] Create `vercel-production` at the currently deployed production SHA (`git push origin <sha>:refs/heads/vercel-production`, new branch, no force).
@@ -43,7 +72,7 @@ Reference: 008D section 4.
 - [ ] S1 build image by digest through `azure-deploy.yml` (build only; `environment=staging`, `image_flavor=azure-native`, `commit=<merged SHA>`); record the digest.
 - [ ] S2a/S2 what-if (network, web) accepted by the guard **and** a human.
 - [ ] S3 apply web (`minReplicas` 0 -> 1 for the test); revision ready; `/api/healthz` 200; legacy app unchanged.
-- [ ] S7 worker what-if, apply, schedule enabled only after S5/S6 pass; defaults for the new env vars (not set in IaC): batch 1, concurrency 1, budget 300/day and 5,000/month.
+- [ ] S7 worker what-if, apply, schedule enabled only after S5/S6 pass. **Founder decision first** (`worker-execution-model-evaluation.md`): cron `*/15` (profile) cannot meet the verdict-delivery target; recommended `*/5`. The new env vars are not set in IaC, so defaults apply (batch 1, concurrency 1, budget 300/day and 5,000/month, which exceeds the `*/15` ceiling of 96/day).
 
 ## 7. Acceptance (evidence kept locally; any failure stops the release)
 - [ ] S5 real sign-in A and B; cookie `__Host-cbc-session`; logout revokes (cookie cleared, `revoked_at` set, replay 401).

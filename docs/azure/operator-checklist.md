@@ -45,6 +45,8 @@ Each line prints `ok <name>` or `FAIL <name> (see <dir>/<name>.err)`. A `FAIL` w
 - [ ] Network prerequisites N1-N7 from `gate-008e-private-network.md` captured (read-only).
 - [ ] `cutover-profile.json` REQUIRED fields filled; collision and what-if guards pass.
 
+> Exact ordered commands for stages after the inventory (Entra on the server, network, Key Vault secrets, web, database, worker) and the open blockers: `ordered-commands-20261129.md`.
+
 ## 2. Vercel release isolation — approval: founder (dashboard change; merge statement)
 - [ ] Create `vercel-production` at the currently deployed production SHA (`git push origin <sha>:refs/heads/vercel-production`, new branch, no force).
 - [ ] Vercel -> Settings -> Git -> Production Branch = `vercel-production`.

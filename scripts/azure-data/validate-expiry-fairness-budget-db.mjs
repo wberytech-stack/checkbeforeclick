@@ -152,6 +152,34 @@ try {
     const again = (await worker.query("SELECT * FROM public.app_claim_scan_jobs(10,120)")).rows.find(r => r.o_scan_id === id);
     assert.ok(again, "released job is claimable again");
   });
+  await check("X01 expiry vs claim vs completion stress: no deadlock, no lost/duplicated outcome, no leased job on a terminal scan", async () => {
+    const who = await signIn("stress-x");
+    const ids = [];
+    for (let i = 0; i < 12; i++) { const id = await create(who, "https://example.org/stress" + i); await age(id, "2 hours"); ids.push(id); }
+    const errors = [];
+    const done = new Set();
+    const loop = async fn => { for (let i = 0; i < 25; i++) { try { await fn(); } catch (e) { errors.push(e.code ?? String(e)); } } };
+    await Promise.all([
+      loop(() => worker.query("SELECT public.app_expire_stale_scans_batch(3600, 5)")),
+      loop(() => worker.query("SELECT public.app_expire_stale_scans_batch(3600, 5)")),
+      loop(() => tenant(who, c => c.query("SELECT public.app_expire_stale_scans(3600)"))),
+      loop(async () => {
+        const rows = (await worker.query("SELECT * FROM public.app_claim_scan_jobs(3,120)")).rows;
+        for (const r of rows) {
+          const ok = (await worker.query("SELECT public.app_complete_scan_job($1,$2,'complete','suspicious',50,70,null,null,5,$3::jsonb,'[]'::jsonb) AS ok",
+            [r.o_scan_id, r.o_lease_token, JSON.stringify([{ vendor_name: "mock", verdict: "suspicious", raw_response: {}, response_time_ms: 1 }])])).rows[0].ok;
+          if (ok) done.add(r.o_scan_id);
+        }
+      }),
+    ]);
+    assert.deepEqual(errors, [], "no deadlock (40P01) or other error: " + errors.join(","));
+    const bad = await owner.query(`SELECT count(*)::int AS n FROM public.scan_job_outbox j JOIN public.scans s ON s.id=j.scan_id
+      WHERE j.scan_id = ANY($1) AND ((j.state='leased' AND s.status IN ('complete','failed')) OR (j.state='done' AND s.status IN ('pending','processing')))`, [ids]);
+    assert.equal(bad.rows[0].n, 0);
+    const st = (await owner.query("SELECT status, verdict FROM public.scans WHERE id = ANY($1)", [ids])).rows;
+    assert.ok(st.every(r => r.status === "failed" ? r.verdict === "unknown" : r.status === "complete"), "every scan is completed by a lease or failed as unknown; never safe");
+    assert.equal(st.filter(r => r.status === "complete").length, done.size, "completed count equals successful lease-bound completions");
+  });
   console.log("\n=== Migration 011 (real PostgreSQL): " + passed + " passed, " + failed + " failed ===");
   if (failed) process.exitCode = 1;
 } finally {

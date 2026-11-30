@@ -113,6 +113,7 @@ node scripts/azure-data/validate-outbox-composite-fk-db.mjs
 echo "apply 011_scan_expiry_fairness_budget.sql"
 PGPASSWORD="$OWNER_PW" PGOPTIONS="-c client_min_messages=warning" "${PSQL[@]}" -d cbc_test -f "$ROOT/infra/db/migrations/011_scan_expiry_fairness_budget.sql"
 node scripts/azure-data/validate-expiry-fairness-budget-db.mjs
+node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/azure-data/validate-worker-budget-loop-db.mjs
 
 # Read-only release preflight: verify final schema RLS, web/worker separation,
 # protected table grants and the exact allowed/retired function surfaces.

@@ -1,7 +1,7 @@
 // Azure worker runtime boundary. Pure dependency-injected module so the role
 // attestation and fail-closed behavior can be exercised without cloud access.
 import type { DatabaseConfig } from "../db/config";
-import { DEFAULT_WORKER_CONFIG, type WorkerConfig } from "./azureWorkerConfig";
+import type { WorkerConfig } from "./azureWorkerConfig";
 import type { ScanProcessor, WorkerOptions, WorkerQuery, WorkerSummary } from "./azureScanWorker";
 
 export type WorkerPoolSettings = {
@@ -28,6 +28,13 @@ export type WorkerRuntimeDeps = {
   runBatch: (db: WorkerQuery, process: ScanProcessor, options: WorkerOptions) => Promise<WorkerSummary>;
   onEvent?: WorkerOptions["onEvent"];
   workerConfig?: WorkerConfig;
+};
+
+// Type-only import above keeps this module loadable by strip-types test runners. Must equal DEFAULT_WORKER_CONFIG
+// (asserted by test-azure-worker-controls.ts K10b).
+export const FALLBACK_CONFIG: WorkerConfig = {
+  batchSize: 1, concurrency: 1, leaseSeconds: 120, maxWorkMs: 60000, expireAfterSeconds: 3600,
+  budget: { provider: "webrisk", dailyCap: 300, monthlyCap: 5000 },
 };
 
 export class WorkerRuntimeError extends Error {
@@ -66,7 +73,7 @@ function attested(rows: Record<string, unknown>[]): boolean {
  * deployment side effects. A platform scheduler invokes this explicitly. */
 export async function runAzureWorkerRuntime(deps: WorkerRuntimeDeps): Promise<WorkerSummary> {
   if (!safeConfig(deps.config, deps.identityClientId, deps.webIdentityClientId)) throw new WorkerRuntimeError();
-  const cfg = deps.workerConfig ?? DEFAULT_WORKER_CONFIG;
+  const cfg = deps.workerConfig ?? FALLBACK_CONFIG;
   let pool: WorkerPool;
   try {
     pool = deps.createPool({

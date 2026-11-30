@@ -5,16 +5,20 @@ import { verifyAzureRuntimeRoles } from './azure-runtime-preflight.mjs';
 const tables = [
   'organizations', 'users', 'memberships', 'scans', 'vendor_results',
   'evidence_items', 'audit_log', 'scan_feedback', 'watchlist', 'alerts',
-  'user_identities', 'trusted_identity_issuers', 'auth_sessions', 'scan_job_outbox',
+  'user_identities', 'trusted_identity_issuers', 'auth_sessions', 'scan_job_outbox', 'provider_budget_usage',
 ];
 const appAllowed = new Set([
   'public.app_create_scan(text,text)',
   'public.app_sign_in(text,text,text,text)',
   'public.app_resolve_auth_session(text)',
+  'public.app_expire_stale_scans(integer)',
 ]);
 const workerAllowed = new Set([
   'public.app_claim_scan_jobs(integer,integer)',
   'public.app_complete_scan_job(uuid,uuid,text,text,integer,integer,text,text,integer,jsonb,jsonb)',
+  'public.app_expire_stale_scans_batch(integer,integer)',
+  'public.app_provider_budget_reserve(text,integer,integer,integer)',
+  'public.app_release_scan_job(uuid,uuid)',
 ]);
 
 function mock(role, change = {}) {

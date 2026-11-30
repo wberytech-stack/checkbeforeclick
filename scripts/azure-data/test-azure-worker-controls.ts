@@ -2,6 +2,7 @@
 // no Azure, database, network or paid provider call is possible.
 import assert from "node:assert/strict";
 import { runAzureScanWorkerBatch, type ScanCompletion, type WorkerQuery } from "../../src/server/workers/azureScanWorker.ts";
+import { FALLBACK_CONFIG } from "../../src/server/workers/azureWorkerRuntime.ts";
 import { DEFAULT_WORKER_CONFIG, parseWorkerConfig, WorkerConfigError } from "../../src/server/workers/azureWorkerConfig.ts";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -88,7 +89,7 @@ await check("K09 a provider failure in one concurrent job does not affect the ot
   assert.equal(s.completed, 3); assert.equal(s.failed, 1);
 });
 await check("K10 config defaults reproduce the reviewed behaviour and do not raise paid consumption", async () => {
-  const c = parseWorkerConfig({}); assert.deepEqual(c, DEFAULT_WORKER_CONFIG);
+  const c = parseWorkerConfig({}); assert.deepEqual(c, DEFAULT_WORKER_CONFIG); assert.deepEqual(FALLBACK_CONFIG, DEFAULT_WORKER_CONFIG);
   assert.equal(c.batchSize, 1); assert.equal(c.concurrency, 1);
   assert.ok(c.budget.dailyCap <= (24 * 60 / 5) * c.batchSize + 12, "daily cap must not exceed the shipped cadence's capacity");
 });

@@ -42,18 +42,20 @@ BEGIN
      OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 200 THEN
     RAISE EXCEPTION 'invalid expiry request' USING ERRCODE = '22023';
   END IF;
-  WITH stale AS (
-    SELECT s.id, s.organization_id
-      FROM public.scans s
-      LEFT JOIN public.scan_job_outbox j
-        ON j.scan_id = s.id AND j.organization_id = s.organization_id
-     WHERE s.status IN ('pending', 'processing')
-       AND (p_org IS NULL OR s.organization_id = p_org)
+  -- Lock order is job -> scan everywhere (claim, completion, this function), so expiry cannot deadlock
+  -- with a concurrent completion. Eligibility is evaluated on the LOCKED job row (READ COMMITTED re-checks
+  -- the locked table's own quals), so a job claimed a moment earlier is skipped rather than failed.
+  WITH stale_jobs AS (
+    SELECT j.scan_id, j.organization_id
+      FROM public.scan_job_outbox j
+      JOIN public.scans s ON s.id = j.scan_id AND s.organization_id = j.organization_id
+     WHERE j.state <> 'done'
+       AND (j.state <> 'leased' OR j.leased_until <= pg_catalog.clock_timestamp())
+       AND s.status IN ('pending', 'processing')
+       AND (p_org IS NULL OR j.organization_id = p_org)
        AND s.created_at <= pg_catalog.clock_timestamp() - pg_catalog.make_interval(secs => p_max_age_seconds)
-       AND (j.scan_id IS NULL OR j.state <> 'leased'
-            OR j.leased_until <= pg_catalog.clock_timestamp())
      ORDER BY s.created_at, s.id
-     FOR UPDATE OF s SKIP LOCKED
+     FOR UPDATE OF j SKIP LOCKED
      LIMIT p_limit
   ), failed AS (
     UPDATE public.scans s
@@ -62,8 +64,9 @@ BEGIN
            ai_explanation = 'This check did not finish in time and was closed.',
            recommended_action = 'Do not assume this URL is safe. Try again later or verify independently.',
            completed_at = pg_catalog.clock_timestamp()
-      FROM stale x
-     WHERE s.id = x.id AND s.organization_id = x.organization_id
+      FROM stale_jobs x
+     WHERE s.id = x.scan_id AND s.organization_id = x.organization_id
+       AND s.status IN ('pending', 'processing')
     RETURNING s.id
   ), closed AS (
     UPDATE public.scan_job_outbox j

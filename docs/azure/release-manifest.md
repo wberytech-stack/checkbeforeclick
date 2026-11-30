@@ -35,7 +35,7 @@ Web (existing): `CBC_AZURE_ONLY_MODE`, `CBC_AZURE_PUBLIC_ORIGIN`, `CBC_AZURE_OID
 New, **optional**, not set by any IaC template (defaults apply): `CBC_AZURE_TRUSTED_CLIENT_IP_HEADER`, `CBC_AZURE_TRUSTED_PROXY_HOPS` (leave unset until the ingress header is verified, `tier0-auth-abuse-protection.md`).
 Worker (existing): `CBC_WORKER_DATABASE_URL`, `CBC_WORKER_AZURE_CLIENT_ID`, `CBC_WORKER_DATABASE_SSL`, `CBC_WEB_RISK_API_KEY`.
 New worker controls, **optional**, defaults reproduce reviewed behaviour: `CBC_WORKER_BATCH_SIZE`=1, `CBC_WORKER_CONCURRENCY`=1, `CBC_WORKER_LEASE_SECONDS`=120, `CBC_WORKER_MAX_WORK_MS`=60000,
-`CBC_WORKER_EXPIRE_AFTER_SECONDS`=3600, `CBC_WORKER_PROVIDER_DAILY_CAP`=300, `CBC_WORKER_PROVIDER_MONTHLY_CAP`=5000. Changing any is a founder decision (spend); invalid values abort the run.
+`CBC_WORKER_EXPIRE_AFTER_SECONDS`=3600, `CBC_WORKER_PROVIDER_DAILY_CAP`=300, `CBC_WORKER_PROVIDER_MONTHLY_CAP`=5000. Changing any is a founder decision (spend); invalid values abort the run. The IaC (`azure-url-worker-job.bicep`) and the cutover profile now declare the two caps explicitly as 96/day and 2000/month with schedule `*/5 * * * *`; declared only, not applied.
 Images: `Dockerfile.azure-web`, `Dockerfile.azure-worker`; the Azure-native flavor is build-and-validate unless the founder dispatches `azure-deploy.yml`.
 
 ## 4. Test evidence (executed; reproduce with the commands shown)

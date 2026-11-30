@@ -100,6 +100,9 @@ function validate(s) {
   mustHave(s.workerIaC, /scope:\s*providerSecret/, 'Worker vault access must be secret scoped');
   requireEnv(worker, 'CBC_WEB_RISK_API_KEY', 'secretRef', "'web-risk-key'");
   mustHave(s.workerEntry, /process\.env\.CBC_WEB_RISK_API_KEY/, 'Worker must consume provider key');
+  assert.ok(worker.has('CBC_WORKER_PROVIDER_DAILY_CAP') && worker.has('CBC_WORKER_PROVIDER_MONTHLY_CAP'), 'Worker must receive both provider budget caps');
+  assert.ok(!web.has('CBC_WORKER_PROVIDER_DAILY_CAP') && !web.has('CBC_WORKER_PROVIDER_MONTHLY_CAP'), 'Provider budget caps must not reach web');
+  mustHave(readFileSync('src/server/workers/azureWorkerConfig.ts', 'utf8'), /CBC_WORKER_PROVIDER_DAILY_CAP[\s\S]*CBC_WORKER_PROVIDER_MONTHLY_CAP/, 'Worker config must consume the budget caps the IaC delivers');
   assert.ok(!web.has('CBC_WEB_RISK_API_KEY'), 'Provider key must not reach web');
   assert.ok(!worker.has('CBC_DATABASE_URL'), 'Worker must not receive web DB URL');
   assert.ok(!web.has('CBC_WORKER_DATABASE_URL'), 'Web must not receive worker DB URL');

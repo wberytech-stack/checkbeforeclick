@@ -72,7 +72,7 @@ Reference: 008D section 4.
 - [ ] S1 build image by digest through `azure-deploy.yml` (build only; `environment=staging`, `image_flavor=azure-native`, `commit=<merged SHA>`); record the digest.
 - [ ] S2a/S2 what-if (network, web) accepted by the guard **and** a human.
 - [ ] S3 apply web (`minReplicas` 0 -> 1 for the test); revision ready; `/api/healthz` 200; legacy app unchanged.
-- [ ] S7 worker what-if, apply, schedule enabled only after S5/S6 pass. **Founder decision first** (`worker-execution-model-evaluation.md`): cron `*/15` (profile) cannot meet the verdict-delivery target; recommended `*/5`. The new env vars are not set in IaC, so defaults apply (batch 1, concurrency 1, budget 300/day and 5,000/month, which exceeds the `*/15` ceiling of 96/day).
+- [ ] S7 worker what-if, apply, schedule enabled only after S5/S6 pass. **Founder decision first** (`worker-execution-model-evaluation.md`): cron `*/15` (profile) cannot meet the verdict-delivery target; recommended `*/5`. The profile and Bicep now declare `*/5 * * * *` and the provider caps (96/day, 2000/month) as `CBC_WORKER_PROVIDER_*` env; the guard checks them. Approving S7 approves that spend ceiling. Batch and concurrency stay at defaults (1/1).
 
 ## 7. Acceptance (evidence kept locally; any failure stops the release)
 - [ ] S5 real sign-in A and B; cookie `__Host-cbc-session`; logout revokes (cookie cleared, `revoked_at` set, replay 401).

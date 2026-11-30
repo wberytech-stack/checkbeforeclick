@@ -32,6 +32,18 @@ param allowPaidProvider bool = false
 ])
 param scheduleCron string = '*/5 * * * *'
 
+// Platform-wide Web Risk budget enforced by the worker against migration 011 (one unit per scan, UTC day/month).
+// The ceilings below equal the reviewed code ceilings; a value outside them cannot be deployed. The worker also
+// aborts every run (no provider call) if the daily cap exceeds the monthly cap or any value is malformed.
+// 96/day is the drain ceiling of the previously proposed 15-minute cadence, so the five-minute schedule is faster
+// without raising the paid-call ceiling.
+@minValue(0)
+@maxValue(300)
+param providerDailyCap int = 96
+@minValue(0)
+@maxValue(5000)
+param providerMonthlyCap int = 2000
+
 var enableJob = deployWorker && allowPaidProvider
 var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0445c86b69e6'
@@ -154,6 +166,14 @@ resource job 'Microsoft.App/jobs@2024-03-01' = if (enableJob) {
             {
               name: 'CBC_WEB_RISK_API_KEY'
               secretRef: 'web-risk-key'
+            }
+            {
+              name: 'CBC_WORKER_PROVIDER_DAILY_CAP'
+              value: string(providerDailyCap)
+            }
+            {
+              name: 'CBC_WORKER_PROVIDER_MONTHLY_CAP'
+              value: string(providerMonthlyCap)
             }
           ]
         }

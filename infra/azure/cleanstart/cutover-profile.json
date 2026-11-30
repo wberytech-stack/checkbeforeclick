@@ -84,6 +84,8 @@
     "workerIdentityName": "id-cbc-azworker-cc-001",
     "workerJobName": "caj-cbc-urlworker-cc-001",
     "webRiskSecretName": "cbc-shared-google-web-risk-api-key",
-    "scheduleCron": "*/15 * * * *"
+    "scheduleCron": "*/5 * * * *",
+    "providerDailyCap": 96,
+    "providerMonthlyCap": 2000
   }
 }

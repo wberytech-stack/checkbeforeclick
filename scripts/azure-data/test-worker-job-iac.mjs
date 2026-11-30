@@ -8,6 +8,11 @@ const source = readFileSync(new URL('../../infra/azure/hosting/azure-url-worker-
 const checks = [
   ['resource-group only', /targetScope\s*=\s*'resourceGroup'/],
   ['worker opt-in defaults off', /param deployWorker bool = false/],
+  ['daily budget param bounded to the reviewed ceiling', /@minValue\(0\)\s+@maxValue\(300\)\s+param providerDailyCap int = 96/],
+  ['monthly budget param bounded to the reviewed ceiling', /@minValue\(0\)\s+@maxValue\(5000\)\s+param providerMonthlyCap int = 2000/],
+  ['daily cap reaches the worker', /name: 'CBC_WORKER_PROVIDER_DAILY_CAP'\s+value: string\(providerDailyCap\)/],
+  ['monthly cap reaches the worker', /name: 'CBC_WORKER_PROVIDER_MONTHLY_CAP'\s+value: string\(providerMonthlyCap\)/],
+  ['five-minute schedule is the default', /param scheduleCron string = '\*\/5 \* \* \* \*'/],
   ['paid-provider opt-in defaults off', /param allowPaidProvider bool = false/],
   ['both opt-ins required', /var enableJob = deployWorker && allowPaidProvider/],
   ['job conditionally provisioned', /resource job 'Microsoft\.App\/jobs@[^']+' = if \(enableJob\)/],
@@ -46,6 +51,10 @@ assert.doesNotMatch(source, /\b(password|adminUserEnabled|SUPABASE_SERVICE_ROLE_
 assert.doesNotMatch(source, /name: 'CBC_WEB_RISK_API_KEY'\s+value:/, 'Provider key must not be plain text');
 
 const mutations = [
+  ['raised daily ceiling', s => s.replace('@maxValue(300)', '@maxValue(30000)')],
+  ['raised monthly ceiling', s => s.replace('@maxValue(5000)', '@maxValue(500000)')],
+  ['daily cap not delivered', s => s.replace('value: string(providerDailyCap)', "value: '300'")],
+  ['monthly cap not delivered', s => s.replace('value: string(providerMonthlyCap)', "value: '5000'")],
   ['accidental worker provisioning', s => s.replace('param deployWorker bool = false', 'param deployWorker bool = true')],
   ['accidental paid calls', s => s.replace('param allowPaidProvider bool = false', 'param allowPaidProvider bool = true')],
   ['weakened double opt-in', s => s.replace('deployWorker && allowPaidProvider', 'deployWorker || allowPaidProvider')],

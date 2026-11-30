@@ -27,7 +27,7 @@ Even a dry-run/what-if is founder-only under AGENTS.md. These flags are not
 billing authorization. Enabling a scheduled job can incur Azure compute,
 registry, monitoring and Key Vault charges. Google Web Risk requests may also
 incur charges. **No cloud provisioning or paid calls are authorized by this
-PR.** A 5-minute schedule would start up to 288 job executions per day, even
+PR.** Provider budget caps are IaC parameters (`providerDailyCap`, `providerMonthlyCap`) delivered as worker env. A 5-minute schedule would start up to 288 job executions per day, even
 with an empty outbox. The founder must review actual provider pricing, quotas
 and budget before choosing a schedule.
 

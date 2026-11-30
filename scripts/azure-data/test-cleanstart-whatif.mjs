@@ -121,6 +121,8 @@ const workerAfter = () => ({
       { name: "CBC_WORKER_AZURE_CLIENT_ID", value: `[reference('${p.worker.workerIdentityName}').clientId]` },
       { name: "AZURE_CLIENT_ID", value: "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff" },
       { name: "CBC_WEB_RISK_API_KEY", secretRef: "web-risk-key" },
+      { name: "CBC_WORKER_PROVIDER_DAILY_CAP", value: String(p.worker.providerDailyCap) },
+      { name: "CBC_WORKER_PROVIDER_MONTHLY_CAP", value: String(p.worker.providerMonthlyCap) },
     ] }] },
   },
 });
@@ -227,7 +229,7 @@ const negatives = [
   ["N32 worker with platform retries", () => run(mutate(workerWhatIf, (w) => { job(w).properties.configuration.replicaRetryLimit = 3; }), "worker")],
   ["N33 worker with ingress", () => run(mutate(workerWhatIf, (w) => { job(w).properties.configuration.ingress = { external: true }; }), "worker")],
   ["N34 worker connecting as cbc_app", () => run(mutate(workerWhatIf, (w) => { job(w).properties.template.containers[0].env[0].value = `postgres://cbc_app@${p.database.host}:5432/${p.database.name}`; }), "worker")],
-  ["N35 worker on a faster schedule than the profile", () => run(mutate(workerWhatIf, (w) => { job(w).properties.configuration.scheduleTriggerConfig.cronExpression = "*/5 * * * *"; }), "worker")],
+  ["N35 worker on a different schedule from the profile", () => run(mutate(workerWhatIf, (w) => { job(w).properties.configuration.scheduleTriggerConfig.cronExpression = "*/15 * * * *"; }), "worker")],
   ["N36 worker Web Risk key inline", () => run(mutate(workerWhatIf, (w) => { const e = job(w).properties.template.containers[0].env[3]; delete e.secretRef; e.value = "AIza-not-real"; }), "worker")],
   ["N37 worker assigned the web identity", () => run(mutate(workerWhatIf, (w) => { job(w).identity.userAssignedIdentities = { [ids.webIdentity]: {} }; }), "worker")],
   ["N38 enabled without an approved digest", () => run(webWhatIf(), "web", true, null)],
@@ -340,6 +342,10 @@ const netNegatives = [
   ["NN24 disabled network that still creates something", () => nrun({ status: "Succeeded", changes: [{ resourceId: ids.vnet, changeType: "Create", after: netAfter.vnet() }] }, false)],
   ["NN25 workspace key in clear in the what-if", () => nrun(mutate(netWhatIf, (w) => { at(w, ids.newEnvironment).properties.appLogsConfiguration.logAnalyticsConfiguration.sharedKey = "c2VjcmV0LWtleS12YWx1ZQ=="; }))],
   ["NN26 web app deployed into the EXISTING environment", () => run(mutate(webWhatIf, (w) => { webApp(w).properties.managedEnvironmentId = ids.existingEnvironment; }))],
+  ["NN27a worker daily provider cap above the profile", () => run(mutate(workerWhatIf, (w) => { const e = job(w).properties.template.containers[0].env.find((x) => x.name === "CBC_WORKER_PROVIDER_DAILY_CAP"); e.value = "300"; }), "worker")],
+  ["NN27b worker monthly provider cap above the profile", () => run(mutate(workerWhatIf, (w) => { const e = job(w).properties.template.containers[0].env.find((x) => x.name === "CBC_WORKER_PROVIDER_MONTHLY_CAP"); e.value = "5000"; }), "worker")],
+  ["NN27c worker provider cap variables absent (defaults would apply)", () => run(mutate(workerWhatIf, (w) => { const c = job(w).properties.template.containers[0]; c.env = c.env.filter((x) => !x.name.startsWith("CBC_WORKER_PROVIDER_")); }), "worker")],
+  ["NN27d worker schedule drift from the profile", () => run(mutate(workerWhatIf, (w) => { job(w).properties.configuration.scheduleTriggerConfig.cronExpression = "*/15 * * * *"; }), "worker")],
   ["NN27 worker job deployed into the EXISTING environment", () => run(mutate(workerWhatIf, (w) => { job(w).properties.environmentId = ids.existingEnvironment; }), "worker")],
   // Lead review (Gate 008E): the production database and the existing firewall rule must be untouchable.
   ["NN28 Delete of the production database cbc_prod", () => nrun(mutate(netWhatIf, (w) => { w.changes.push({ resourceId: `${ids.postgres}/databases/cbc_prod`, changeType: "Delete" }); }))],

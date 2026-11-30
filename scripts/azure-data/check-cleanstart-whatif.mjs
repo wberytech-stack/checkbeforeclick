@@ -60,6 +60,9 @@ export function validateProfile(p, { requireComplete }) {
   need(w.webIdentityName !== k.workerIdentityName, "web and worker identities must differ");
   need(w.minReplicas === 0, "web.minReplicas must be 0 until a deliberate always-on cost decision");
   need(["*/5 * * * *", "*/15 * * * *", "0 * * * *"].includes(k.scheduleCron), "worker.scheduleCron must be an allowed template value");
+  need(Number.isInteger(k.providerDailyCap) && k.providerDailyCap >= 0 && k.providerDailyCap <= 300, "worker.providerDailyCap must be an integer 0..300");
+  need(Number.isInteger(k.providerMonthlyCap) && k.providerMonthlyCap >= 0 && k.providerMonthlyCap <= 5000, "worker.providerMonthlyCap must be an integer 0..5000");
+  need(Number.isInteger(k.providerDailyCap) && Number.isInteger(k.providerMonthlyCap) && k.providerDailyCap <= k.providerMonthlyCap, "worker.providerDailyCap must not exceed providerMonthlyCap");
   need(d.host === `${e.postgresServerName}.postgres.database.azure.com`, "database.host must be the existing server FQDN");
   need(/^[a-z_][a-z0-9_]{0,62}$/.test(d.name ?? "") && !["postgres", "azure_maintenance", "azure_sys"].includes(d.name), "database.name invalid or reserved");
   need(d.webRole === "cbc_app" && d.workerRole === "cbc_worker", "database roles must be cbc_app / cbc_worker (templates hard-code them)");
@@ -335,11 +338,13 @@ function checkWorkerJob(p, ids, after, digest) {
   need(c.image === `${p.existing.registryName}.azurecr.io/cbc-azure-worker@sha256:${digest}`, "image must be the approved cbc-azure-worker digest");
   const env = envMap(c);
   for (const name of env.keys()) {
-    need(["CBC_WORKER_DATABASE_URL", "CBC_WORKER_AZURE_CLIENT_ID", "AZURE_CLIENT_ID", "CBC_WEB_RISK_API_KEY"].includes(name), "unexpected environment variable " + name);
+    need(["CBC_WORKER_DATABASE_URL", "CBC_WORKER_AZURE_CLIENT_ID", "AZURE_CLIENT_ID", "CBC_WEB_RISK_API_KEY", "CBC_WORKER_PROVIDER_DAILY_CAP", "CBC_WORKER_PROVIDER_MONTHLY_CAP"].includes(name), "unexpected environment variable " + name);
     need(!/SUPABASE|INNGEST|SERVICE_ROLE|PASSWORD/i.test(name), "legacy credential variable " + name);
   }
   need(env.get("CBC_WORKER_DATABASE_URL")?.value === `postgres://${p.database.workerRole}@${p.database.host}:5432/${p.database.name}`, "worker must connect as " + p.database.workerRole + " without a password");
   need(env.get("CBC_WEB_RISK_API_KEY")?.secretRef === "web-risk-key" && !("value" in (env.get("CBC_WEB_RISK_API_KEY") ?? {})), "the Web Risk key must be a secret reference");
+  need(env.get("CBC_WORKER_PROVIDER_DAILY_CAP")?.value === String(p.worker.providerDailyCap) && !env.get("CBC_WORKER_PROVIDER_DAILY_CAP")?.secretRef, "the daily provider cap must be " + p.worker.providerDailyCap);
+  need(env.get("CBC_WORKER_PROVIDER_MONTHLY_CAP")?.value === String(p.worker.providerMonthlyCap) && !env.get("CBC_WORKER_PROVIDER_MONTHLY_CAP")?.secretRef, "the monthly provider cap must be " + p.worker.providerMonthlyCap);
   need(identityRef(env.get("CBC_WORKER_AZURE_CLIENT_ID")?.value, p.worker.workerIdentityName), "CBC_WORKER_AZURE_CLIENT_ID must be the worker identity");
   need(identityRef(env.get("AZURE_CLIENT_ID")?.value, p.web.webIdentityName), "AZURE_CLIENT_ID (identity-separation check) must be the web identity");
   return problems;

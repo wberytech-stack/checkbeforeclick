@@ -7,7 +7,7 @@
 // sufficient: a human still reviews the what-if before any separately approved apply.
 //
 // Usage:
-//   node scripts/azure-data/check-cleanstart-whatif.mjs --profile <profile.json> --component web|worker \
+//   node scripts/azure-data/check-cleanstart-whatif.mjs --profile <profile.json> --component web|worker|worker-identity|network \
 //     --enabled true|false --whatif <whatif.json> [--image-digest <64 hex>] [--principal-id <guid>]
 //   --principal-id: the intended identity's principal (object) ID from authenticated evidence; required only when
 //   the what-if shows concrete principal GUIDs instead of the unresolved compiled expression.
@@ -192,9 +192,9 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
   problems.push(...validateProfile(p, { requireComplete: true }));
   if (problems.length) return { problems, summary: [] };
-  need(["web", "worker", "network"].includes(component), "component must be web, worker or network");
+  need(["web", "worker", "worker-identity", "network"].includes(component), "component must be web, worker, worker-identity or network");
   need(typeof enabled === "boolean", "enabled must be true or false");
-  if (enabled && component !== "network") need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required when enabled");
+  if (enabled && component !== "network" && component !== "worker-identity") need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required when enabled");
 
   need(result?.status === "Succeeded", `what-if status is ${result?.status ?? "missing"}`);
   need(!result?.error, "what-if returned an error");
@@ -226,14 +226,21 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     want.set(lc(ids.endpointDns), "endpointDns");
     want.set(lc(ids.newEnvironment), "environment");
   }
+  // Gate 008F: the worker identity is provisioned on its own (component worker-identity) BEFORE the database role is
+  // mapped; the scheduled job deployment must find it already present and may not create it.
+  if (enabled && component === "worker-identity") want.set(lc(ids.workerIdentity), "identity");
   if (enabled && component === "worker") {
-    want.set(lc(ids.workerIdentity), "identity");
     want.set(lc(ids.workerJob), "job");
     roleWant.push([ids.registry, ROLE.acrPull], [ids.secret(p.worker.webRiskSecretName), ROLE.kvSecretsUser]);
   }
 
   const seen = new Set();
   const roleSeen = [];
+  const workerIdentityChange = changes.find((c) => lc(c?.resourceId) === lc(ids.workerIdentity));
+  if (enabled && component === "worker") {
+    need(Boolean(workerIdentityChange) && ["NoChange", "Ignore"].includes(workerIdentityChange.changeType),
+      "the worker identity must already exist unchanged (provision it with component worker-identity, map cbc_worker, verify migration 011) before the scheduled job is deployed; found " + (workerIdentityChange?.changeType ?? "no entry for it"));
+  }
   const allIds = new Set();
   const binding = component === "worker"
     ? { param: "workerIdentityName", identityName: p.worker.workerIdentityName, identityId: ids.workerIdentity, knownPrincipalId: principalId }
@@ -267,6 +274,7 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     if (kind === "job") problems.push(...checkWorkerJob(p, ids, c.after, imageDigest));
     if (component === "network") problems.push(...checkNetworkResource(kind, p, ids, c.after));
   }
+  if (enabled && component === "worker-identity" && workerIdentityChange && ["NoChange", "Ignore"].includes(workerIdentityChange.changeType)) seen.add(lc(ids.workerIdentity)); // idempotent re-run
   for (const id of want.keys()) need(seen.has(id), `expected Create missing: ${id}`);
   for (const r of roleWant) need(roleSeen.filter((x) => x === r).length === 1, `expected exactly one role assignment ${r[1]} at ${r[0]}`);
   return { problems, summary: changes.map((c) => `${c?.changeType} ${c?.resourceId}`) };
@@ -451,7 +459,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),

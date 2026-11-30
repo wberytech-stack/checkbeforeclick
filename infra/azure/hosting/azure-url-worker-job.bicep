@@ -25,6 +25,15 @@ param workerImageSha256 string
 param deployWorker bool = false
 param allowPaidProvider bool = false
 
+// Third opt-in for the SCHEDULED job: the founder attests that cbc_cleanstart exists, migrations 001-011 are applied,
+// scripts/azure-data/verify-schema-011.sql printed "migration 011 prerequisite satisfied", and cbc_worker is mapped to
+// this worker identity. An attestation (Bicep cannot query the database); the worker also refuses to claim without 011.
+param schemaPrerequisitesVerified bool = false
+
+// Stage 1 (identity only, no job, no schedule, no grants): creates the worker identity so that cbc_worker can be mapped
+// and migration 008 applied BEFORE any scheduled execution. Re-running it, or the full deployment, is idempotent.
+param provisionWorkerIdentity bool = false
+
 @allowed([
   '*/5 * * * *'
   '*/15 * * * *'
@@ -44,7 +53,8 @@ param providerDailyCap int = 96
 @maxValue(5000)
 param providerMonthlyCap int = 2000
 
-var enableJob = deployWorker && allowPaidProvider
+var enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified
+var enableIdentity = provisionWorkerIdentity || enableJob
 var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0445c86b69e6'
 
@@ -72,7 +82,7 @@ resource providerSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' existing 
 
 // Worker identity must be distinct from the web identity. The runtime also
 // compares both client IDs and refuses to run if they match.
-resource workerIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (enableJob) {
+resource workerIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (enableIdentity) {
   name: workerIdentityName
   location: location
   tags: {

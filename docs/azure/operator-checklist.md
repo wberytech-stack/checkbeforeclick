@@ -75,6 +75,7 @@ Reference: 008D section 4.
 - [ ] S1 build image by digest through `azure-deploy.yml` (build only; `environment=staging`, `image_flavor=azure-native`, `commit=<merged SHA>`); record the digest.
 - [ ] S2a/S2 what-if (network, web) accepted by the guard **and** a human.
 - [ ] S3 apply web (`minReplicas` 0 -> 1 for the test); revision ready; `/api/healthz` 200; legacy app unchanged.
+- [ ] **S6c worker identity first** (Gate 008F): apply the identity-only stage (`provisionWorkerIdentity=true`) before database initialization; see `ordered-commands-20261129.md` section 4. The job needs `schemaPrerequisitesVerified=true` as well as the two earlier opt-ins.
 - [ ] S7 worker what-if, apply, schedule enabled only after S5/S6 pass. **Founder decision first** (`worker-execution-model-evaluation.md`): cron `*/15` (profile) cannot meet the verdict-delivery target; recommended `*/5`. The profile and Bicep now declare `*/5 * * * *` and the provider caps (96/day, 2000/month) as `CBC_WORKER_PROVIDER_*` env; the guard checks them. Approving S7 approves that spend ceiling. Batch and concurrency stay at defaults (1/1).
 
 ## 7. Acceptance (evidence kept locally; any failure stops the release)

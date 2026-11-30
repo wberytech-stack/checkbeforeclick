@@ -14,9 +14,14 @@ const checks = [
   ['monthly cap reaches the worker', /name: 'CBC_WORKER_PROVIDER_MONTHLY_CAP'\s+value: string\(providerMonthlyCap\)/],
   ['five-minute schedule is the default', /param scheduleCron string = '\*\/5 \* \* \* \*'/],
   ['paid-provider opt-in defaults off', /param allowPaidProvider bool = false/],
-  ['both opt-ins required', /var enableJob = deployWorker && allowPaidProvider/],
+  ['all three opt-ins required for the job', /var enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified\n/],
+  ['schema attestation defaults off', /param schemaPrerequisitesVerified bool = false/],
+  ['identity-only stage defaults off', /param provisionWorkerIdentity bool = false/],
+  ['identity gate is exactly identity-only OR full job', /var enableIdentity = provisionWorkerIdentity \|\| enableJob\n/],
   ['job conditionally provisioned', /resource job 'Microsoft\.App\/jobs@[^']+' = if \(enableJob\)/],
-  ['identity conditionally provisioned', /resource workerIdentity 'Microsoft\.ManagedIdentity\/userAssignedIdentities@[^']+' = if \(enableJob\)/],
+  ['identity conditionally provisioned', /resource workerIdentity 'Microsoft\.ManagedIdentity\/userAssignedIdentities@[^']+' = if \(enableIdentity\)/],
+  ['identity-only stage creates no grant or job', /^(?![\s\S]*(?:workerAcrPull|workerVaultRead|resource job)[^\n]*= if \([^)]*(?:enableIdentity|provisionWorkerIdentity))[\s\S]*$/],
+  ['provisionWorkerIdentity appears only in its param and enableIdentity', /^(?:(?!provisionWorkerIdentity)[\s\S])*param provisionWorkerIdentity[^\n]*\n(?:(?!provisionWorkerIdentity)[\s\S])*var enableIdentity = provisionWorkerIdentity[^\n]*\n(?:(?!provisionWorkerIdentity)[\s\S])*$/],
   ['registry grant conditionally provisioned', /resource workerAcrPull 'Microsoft\.Authorization\/roleAssignments@[^']+' = if \(enableJob\)/],
   ['vault grant conditionally provisioned', /resource workerVaultRead 'Microsoft\.Authorization\/roleAssignments@[^']+' = if \(enableJob\)/],
   ['registry scope limited', /scope: registry/],
@@ -51,6 +56,14 @@ assert.doesNotMatch(source, /\b(password|adminUserEnabled|SUPABASE_SERVICE_ROLE_
 assert.doesNotMatch(source, /name: 'CBC_WEB_RISK_API_KEY'\s+value:/, 'Provider key must not be plain text');
 
 const mutations = [
+  ['job without schema attestation', s => s.replace('deployWorker && allowPaidProvider && schemaPrerequisitesVerified', 'deployWorker && allowPaidProvider')],
+  ['schema attestation defaults on', s => s.replace('param schemaPrerequisitesVerified bool = false', 'param schemaPrerequisitesVerified bool = true')],
+  ['identity stage defaults on', s => s.replace('param provisionWorkerIdentity bool = false', 'param provisionWorkerIdentity bool = true')],
+  ['identity stage also enables job', s => s.replace('var enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified', 'var enableJob = (deployWorker && allowPaidProvider && schemaPrerequisitesVerified) || provisionWorkerIdentity')],
+  ['identity stage also grants registry access', s => s.replace('workerAcrPull \'Microsoft.Authorization/roleAssignments@2022-04-01\' = if (enableJob)', 'workerAcrPull \'Microsoft.Authorization/roleAssignments@2022-04-01\' = if (enableIdentity)')],
+  ['identity unconditional', s => s.replace("= if (enableIdentity) {\n  name: workerIdentityName", "= {\n  name: workerIdentityName")],
+  ['identity only on identity stage (full job would lack it)', s => s.replace('var enableIdentity = provisionWorkerIdentity || enableJob', 'var enableIdentity = provisionWorkerIdentity')],
+
   ['raised daily ceiling', s => s.replace('@maxValue(300)', '@maxValue(30000)')],
   ['raised monthly ceiling', s => s.replace('@maxValue(5000)', '@maxValue(500000)')],
   ['daily cap not delivered', s => s.replace('value: string(providerDailyCap)', "value: '300'")],

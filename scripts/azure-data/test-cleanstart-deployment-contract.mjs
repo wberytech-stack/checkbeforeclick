@@ -103,6 +103,12 @@ function validate(s) {
   assert.ok(worker.has('CBC_WORKER_PROVIDER_DAILY_CAP') && worker.has('CBC_WORKER_PROVIDER_MONTHLY_CAP'), 'Worker must receive both provider budget caps');
   assert.ok(!web.has('CBC_WORKER_PROVIDER_DAILY_CAP') && !web.has('CBC_WORKER_PROVIDER_MONTHLY_CAP'), 'Provider budget caps must not reach web');
   mustHave(readFileSync('src/server/workers/azureWorkerConfig.ts', 'utf8'), /CBC_WORKER_PROVIDER_DAILY_CAP[\s\S]*CBC_WORKER_PROVIDER_MONTHLY_CAP/, 'Worker config must consume the budget caps the IaC delivers');
+  // Gate 008F: the worker identity exists before the schedule can; migration 008 needs the role the identity is mapped to.
+  mustHave(s.workerIaC, /var enableIdentity = provisionWorkerIdentity \|\| enableJob/, 'Worker identity must be provisionable without the job');
+  mustHave(s.workerIaC, /var enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified/, 'Scheduled job needs the schema attestation');
+  mustHave(s.workerIaC, /param providerDailyCap int = 96[\s\S]*param providerMonthlyCap int = 2000/, 'Provider caps must stay 96/day and 2000/month');
+  mustHave(readFileSync('infra/db/migrations/008_scan_job_outbox.sql', 'utf8'), /rolname = 'cbc_worker'/, 'Migration 008 must require the mapped cbc_worker role');
+  mustHave(readFileSync('src/server/workers/azureWorkerRuntime.ts', 'utf8'), /schema_011/, 'Worker runtime must attest migration 011 before claiming');
   assert.ok(!web.has('CBC_WEB_RISK_API_KEY'), 'Provider key must not reach web');
   assert.ok(!worker.has('CBC_DATABASE_URL'), 'Worker must not receive web DB URL');
   assert.ok(!web.has('CBC_WORKER_DATABASE_URL'), 'Web must not receive worker DB URL');

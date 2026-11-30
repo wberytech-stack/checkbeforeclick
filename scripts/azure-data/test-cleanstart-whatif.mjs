@@ -33,7 +33,8 @@ check("P02 committed profile is refused for real evidence while REQUIRED placeho
   const params = (src) => new Set([...src.matchAll(/^param (\w+)/gm)].map((m) => m[1]));
   const wp = params(web), kp = params(worker);
   check("P04 every profile web field is a parameter of azure-only-web.bicep", Object.keys(repoProfile.web).every((k) => wp.has(k)), [...Object.keys(repoProfile.web)].filter((k) => !wp.has(k)).join(","));
-  check("P05 every profile worker field is a parameter of azure-url-worker-job.bicep", Object.keys(repoProfile.worker).every((k) => kp.has(k)), [...Object.keys(repoProfile.worker)].filter((k) => !kp.has(k)).join(","));
+  check("P05b worker template declares the Gate 008F opt-ins as parameters (default off)", kp.has("provisionWorkerIdentity") && kp.has("schemaPrerequisitesVerified") && /param provisionWorkerIdentity bool = false/.test(worker) && /param schemaPrerequisitesVerified bool = false/.test(worker));
+check("P05 every profile worker field is a parameter of azure-url-worker-job.bicep", Object.keys(repoProfile.worker).every((k) => kp.has(k)), [...Object.keys(repoProfile.worker)].filter((k) => !kp.has(k)).join(","));
   // literals the guard relies on must still be what the templates emit (drift between guard and IaC)
   check("P06 web template literals match the guard (image repo, secret names, DB role, env, ingress)",
     web.includes("/cbc-azure-web@sha256:${webImageSha256}") && ["'oidc-state-keys'", "'oidc-client-private-key'", "'oidc-client-certificate'"].every((s) => web.includes(s)) &&
@@ -129,7 +130,7 @@ const workerAfter = () => ({
 const workerWhatIf = () => ({
   status: "Succeeded", potentialChanges: [], diagnostics: [],
   changes: [
-    { resourceId: ids.workerIdentity, changeType: "Create" },
+    { resourceId: ids.workerIdentity, changeType: "NoChange" },
     wrole(ids.registry, ROLE.acrPull, 0),
     wrole(ids.secret(p.worker.webRiskSecretName), ROLE.kvSecretsUser, 1),
     { resourceId: ids.workerJob, changeType: "Create", after: workerAfter() },
@@ -143,6 +144,12 @@ check("W02 exact worker provisioning what-if is accepted", run(workerWhatIf(), "
 check("W03 deployWeb=false what-if with no changes is accepted", run({ status: "Succeeded", changes: [] }, "web", false, undefined).length === 0);
 check("W04 deployWeb=false what-if that would still create something is refused",
   run({ status: "Succeeded", changes: [{ resourceId: ids.webIdentity, changeType: "Create" }] }, "web", false, undefined).length > 0);
+
+// Gate 008F: identity-only stage (component worker-identity), then the job over an already-existing identity.
+const identityWhatIf = (changeType = "Create") => ({ status: "Succeeded", potentialChanges: [], diagnostics: [], changes: [{ resourceId: ids.workerIdentity, changeType }] });
+check("W05 identity-only worker stage (Create, no digest needed) is accepted", run(identityWhatIf(), "worker-identity", true, undefined).length === 0, run(identityWhatIf(), "worker-identity", true, undefined).join("; "));
+check("W06 identity-only re-run (NoChange) is idempotent and accepted", run(identityWhatIf("NoChange"), "worker-identity", true, undefined).length === 0, run(identityWhatIf("NoChange"), "worker-identity", true, undefined).join("; "));
+check("W07 worker job deployment over the pre-existing identity (NoChange) is accepted", run(workerWhatIf(), "worker").length === 0);
 
 const mutate = (base, fn) => { const w = base(); fn(w); return w; };
 const webApp = (w) => w.changes.find((c) => c.resourceId === ids.webApp).after;
@@ -346,6 +353,20 @@ const netNegatives = [
   ["NN27b worker monthly provider cap above the profile", () => run(mutate(workerWhatIf, (w) => { const e = job(w).properties.template.containers[0].env.find((x) => x.name === "CBC_WORKER_PROVIDER_MONTHLY_CAP"); e.value = "5000"; }), "worker")],
   ["NN27c worker provider cap variables absent (defaults would apply)", () => run(mutate(workerWhatIf, (w) => { const c = job(w).properties.template.containers[0]; c.env = c.env.filter((x) => !x.name.startsWith("CBC_WORKER_PROVIDER_")); }), "worker")],
   ["NN27d worker schedule drift from the profile", () => run(mutate(workerWhatIf, (w) => { job(w).properties.configuration.scheduleTriggerConfig.cronExpression = "*/15 * * * *"; }), "worker")],
+  // Gate 008F ordering, idempotency, least privilege
+  ["NI01 job deployment that would CREATE the worker identity (DB mapping could not have happened first)", () => run(mutate(workerWhatIf, (w) => { w.changes[0].changeType = "Create"; }), "worker")],
+  ["NI02 job deployment with no entry for the worker identity", () => run(mutate(workerWhatIf, (w) => { w.changes.shift(); }), "worker")],
+  ["NI03 job deployment that would MODIFY the worker identity", () => run(mutate(workerWhatIf, (w) => { w.changes[0].changeType = "Modify"; }), "worker")],
+  ["NI04 identity-only stage that also creates the scheduled job", () => run(mutate(identityWhatIf, (w) => { w.changes.push({ resourceId: ids.workerJob, changeType: "Create", after: workerAfter() }); }), "worker-identity", true, undefined)],
+  ["NI05 identity-only stage that also grants registry access", () => run(mutate(identityWhatIf, (w) => { w.changes.push(wrole(ids.registry, ROLE.acrPull, 0)); }), "worker-identity", true, undefined)],
+  ["NI06 identity-only stage that also grants Key Vault access", () => run(mutate(identityWhatIf, (w) => { w.changes.push(wrole(ids.secret(p.worker.webRiskSecretName), ROLE.kvSecretsUser, 1)); }), "worker-identity", true, undefined)],
+  ["NI07 identity-only stage that creates the WEB identity instead", () => run(mutate(identityWhatIf, (w) => { w.changes[0].resourceId = ids.webIdentity; }), "worker-identity", true, undefined)],
+  ["NI08 identity-only stage that modifies the worker identity", () => run(identityWhatIf("Modify"), "worker-identity", true, undefined)],
+  ["NI09 identity-only stage that deletes the worker identity", () => run(identityWhatIf("Delete"), "worker-identity", true, undefined)],
+  ["NI10 identity-only stage with an extra unrelated Create", () => run(mutate(identityWhatIf, (w) => { w.changes.push({ resourceId: ids.postgres + "/databases/x", changeType: "Create" }); }), "worker-identity", true, undefined)],
+  ["NI11 identity-only stage with an empty change list while enabled", () => run({ status: "Succeeded", changes: [] }, "worker-identity", true, undefined)],
+  ["NI12 identity-only stage disabled but would still create the identity", () => run(identityWhatIf(), "worker-identity", false, undefined)],
+  ["NI13 identity stage placed outside the resource group", () => run(mutate(identityWhatIf, (w) => { w.changes[0].resourceId = "/subscriptions/" + p.subscriptionId + "/resourceGroups/other-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/" + p.worker.workerIdentityName; }), "worker-identity", true, undefined)],
   ["NN27 worker job deployed into the EXISTING environment", () => run(mutate(workerWhatIf, (w) => { job(w).properties.environmentId = ids.existingEnvironment; }), "worker")],
   // Lead review (Gate 008E): the production database and the existing firewall rule must be untouchable.
   ["NN28 Delete of the production database cbc_prod", () => nrun(mutate(netWhatIf, (w) => { w.changes.push({ resourceId: `${ids.postgres}/databases/cbc_prod`, changeType: "Delete" }); }))],

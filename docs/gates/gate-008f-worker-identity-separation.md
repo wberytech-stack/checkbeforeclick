@@ -1,0 +1,20 @@
+# Gate 008F: worker identity provisioning separated from scheduled activation
+
+Founder-scoped correction for blocker B2 (`docs/azure/ordered-commands-20261129.md`). Narrow IaC, guard and test change only. Nothing deployed, provisioned, activated or called.
+
+## Problem
+`cbc_worker` must be mapped to the worker's managed identity before migration 008, but the identity was created only with the scheduled job, and the what-if guard demanded it be a `Create` in that same deployment.
+
+## Change
+- `azure-url-worker-job.bicep`: `provisionWorkerIdentity` (default false) creates the identity alone; `schemaPrerequisitesVerified` (default false) is a third opt-in for the job; `enableJob = deployWorker && allowPaidProvider && schemaPrerequisitesVerified`; `enableIdentity = provisionWorkerIdentity || enableJob`. Role assignments and the job stay on `enableJob`. Provider caps unchanged (96/day, 2,000/month).
+- `check-cleanstart-whatif.mjs`: new component `worker-identity` (only the identity, `Create` or idempotent `NoChange`; any job, role assignment or other change refused). Component `worker` now requires the identity to exist unchanged and refuses to create or modify it, so the schedule cannot be applied before the identity and, by the operator sequence, the database mapping.
+- `validate-compiled-iac.mjs`: worker identity condition must be `provisionWorkerIdentity` or the full three-flag job path; job and grants need all three flags; new parameters default false.
+- Tests: worker IaC regex and 7 new mutations; what-if W05-W07 and NI01-NI13; compiled validator 6 new mutations; deployment-contract ordering checks.
+
+## Limits (stated, not hidden)
+- `schemaPrerequisitesVerified` is an attestation; Bicep cannot query the database and the guard cannot see parameters. Controls: human review, the worker's own `schema_011` refusal to claim, and the guard's pre-existing-identity requirement.
+- A `Modify` shown for an unchanged identity (what-if noise) is refused fail-closed; review it manually.
+- Not exercised: Bicep compilation locally (CI `compiled-iac` compiles it), live what-if, real Azure behaviour.
+
+## Out of scope
+Any apply, deployment, role mapping, migration or provider call.

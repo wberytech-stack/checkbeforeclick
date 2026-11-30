@@ -23,7 +23,7 @@ Docs only. Every command is **founder-run**; no agent has Azure, Entra, Key Vaul
 | ID | Blocker | Resolution |
 | --- | --- | --- |
 | B1 | PostgreSQL Entra authentication is disabled | Stage 3 below (additive; password auth stays enabled) |
-| B2 | **Worker identity ordering gap (found in this reconciliation).** `cbc_worker` must be mapped to the worker identity's object ID before migration 008, but `azure-url-worker-job.bicep` creates that identity only when `deployWorker` **and** `allowPaidProvider` are true, which also creates the scheduled job. The guard additionally requires the identity to be a `Create` in the worker what-if, so a hand-created identity is refused | Section 4: a founder-opened gate for a minimal IaC change (recommended), or the no-code alternative with its cost. Agents do not start gates |
+| B2 | **RESOLVED in Gate 008F (offline; pending CI and review).** Was: worker identity ordering gap. `cbc_worker` must be mapped to the worker identity's object ID before migration 008, but `azure-url-worker-job.bicep` creates that identity only when `deployWorker` **and** `allowPaidProvider` are true, which also creates the scheduled job. The guard additionally requires the identity to be a `Create` in the worker what-if, so a hand-created identity is refused | Section 4 |
 | B3 | Evidence files not supplied to the repository session: 5 profile values are blank and the real-evidence guards cannot run | Section 2 |
 | B4 | Merge of #58 then #59 (a Vercel production deploy unless the Production Branch is isolated first), independent review of the final SHA, Entra tenant and app, Key Vault secrets | Operator checklist sections 2, 3, 5 |
 
@@ -56,16 +56,23 @@ az postgres flexible-server show -g $RG -n $PG --query "{auth:authConfig, state:
 ```
 Do not disable password auth, change firewall rules, or touch `cbc_prod`.
 
-## 4. Resolving B2 (decision for the founder)
+## 4. Worker identity before the schedule (Gate 008F, resolves B2; after merge, after the web stage)
 
-**Recommended: one small gate** (docs and IaC only, offline tests, CI): gate the worker identity on `deployWorker` alone, leaving the job, both role assignments and the schedule on `deployWorker && allowPaidProvider`; teach the guard to accept an identity-only worker apply (`--enabled` with the paid flag false) and an identity that already exists when the job is applied. Then:
-1. Worker apply with `deployWorker=true, allowPaidProvider=false` creates only `id-cbc-azworker-cc-001`. Read its principal ID.
-2. Stage 8 maps `cbc_worker` to it.
-3. S7 later applies the job with both flags true.
+Implemented in `azure-url-worker-job.bicep` and the guard; see `docs/gates/gate-008f-worker-identity-separation.md`. Three separate worker deployments, each approved on its own:
 
-**No-code alternative (not recommended):** apply the full worker IaC before the database exists. The schedule then starts at once and fails every five minutes (no database role, no claims, so **no provider call**), contradicting "schedule on only after S5/S6". Compute is negligible but it is activation. Hand-creating the identity is refused by the guard.
+| Stage | Parameters | Creates | Guard command |
+| --- | --- | --- | --- |
+| 4a identity only | `provisionWorkerIdentity=true` (job flags false) | `id-cbc-azworker-cc-001` only: no job, schedule, role assignment or provider access | `--component worker-identity --enabled true` (no digest) |
+| 8 database | n/a | `cbc_worker` mapped to that identity, migrations 001-011, `verify-schema-011.sql` | n/a |
+| 9 job | `deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true workerImageSha256=<hex>` | role assignments and the scheduled job; the identity must already exist unchanged | `--component worker --enabled true --image-digest <hex>` (+ `--principal-id`) |
 
-Until B2 is resolved, stop before stage 8.
+```powershell
+$K = "environmentName=cae-cbc-azweb-cc-001 registryName=crcbcprodcc001 keyVaultName=$KV webIdentityName=id-cbc-azweb-cc-001 workerIdentityName=id-cbc-azworker-cc-001 workerJobName=caj-cbc-urlworker-cc-001 databaseHost=$PG.postgres.database.azure.com databaseName=cbc_cleanstart webRiskSecretName=cbc-shared-google-web-risk-api-key workerImageSha256=<64 hex> provisionWorkerIdentity=true"
+az deployment group what-if -g $RG -f infra/azure/hosting/azure-url-worker-job.bicep -p $K.Split(" ") --no-pretty-print -o json > whatif-worker-identity.json
+node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker-identity --enabled true --whatif whatif-worker-identity.json
+az identity show -g $RG -n id-cbc-azworker-cc-001 --query principalId -o tsv      # after the approved apply: input to stage 8
+```
+`schemaPrerequisitesVerified=true` is your attestation that `cbc_cleanstart` exists, 001-011 are applied, `verify-schema-011.sql` printed `migration 011 prerequisite satisfied` and `cbc_worker` is mapped. Bicep cannot check this; the guard cannot see parameters, so the human review of the stage-9 command is the control, and the worker independently refuses to claim without 011. Re-running 4a is idempotent (`NoChange`). Provider caps stay 96/day and 2,000/month.
 
 ## 5. Network (approval: founder; the founder's own identity applies, the deployer role is not expanded)
 
@@ -104,7 +111,7 @@ node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleans
 ```
 After guard and human review, `az deployment group create` with the same arguments. Check `https://<origin>/api/healthz` returns 200. The web identity now exists; read its principal ID: `az identity show -g $RG -n id-cbc-azweb-cc-001 --query principalId -o tsv`.
 
-## 8. Clean-start database (approval: founder, `cbc_cleanstart` only; needs B2 resolved)
+## 8. Clean-start database (approval: founder, `cbc_cleanstart` only; needs stage 4a done)
 
 Connect with an Entra token and verified TLS (AGENTS.md section 14). Your workstation must be inside the existing /24 rule.
 ```powershell
@@ -122,4 +129,4 @@ Every command names `postgres` or `cbc_cleanstart`; none names `cbc_prod`. Roles
 
 ## 9. Acceptance, worker and cost (approvals per stage)
 
-S5 and S6 (sign-in with new accounts A and B, scan, isolation) use `operator-checklist.md` sections 6-7. S7: the worker what-if with `deployWorker=true allowPaidProvider=true workerImageSha256=<hex> scheduleCron='*/5 * * * *'` and the default caps 96/2000, checked with `--component worker --enabled true`; the Web Risk key's validity is first exercised here, at most one paid call in the first run. S7 minimum permissions are already in the IaC: AcrPull on the registry and Key Vault Secrets User on the single Web Risk secret, plus database role `cbc_worker` with only the 008/009/011 function grants. S8: compare Cost Management after 7 days with section 0.
+S5 and S6 (sign-in with new accounts A and B, scan, isolation) use `operator-checklist.md` sections 6-7. S7 (stage 9 above): the worker what-if with `deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true workerImageSha256=<hex>` (schedule `*/5 * * * *`, caps 96/2000 by default), checked with `--component worker --enabled true`; the Web Risk key's validity is first exercised here, at most one paid call in the first run. S7 minimum permissions are already in the IaC: AcrPull on the registry and Key Vault Secrets User on the single Web Risk secret, plus database role `cbc_worker` with only the 008/009/011 function grants. S8: compare Cost Management after 7 days with section 0.

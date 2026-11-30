@@ -43,7 +43,7 @@ Images: `Dockerfile.azure-web`, `Dockerfile.azure-worker`; the Azure-native flav
 | --- | --- | --- |
 | Type check, lint | `npx tsc --noEmit`; `npx eslint .` | clean; 0 errors |
 | Hosted CI on `db3673a` | GitHub Actions | `oidc`, `compiled-iac`, Vercel preview: success; **`data-plane`: failed** (preflight fixture, my regression) |
-| Fix for that failure | commit `61af7bf` plus every offline data-plane step re-run locally | preflight 17, db-config 60, scan-worker 14, controls 11, url-processor 14, web-risk 8, runtime 8, what-if 134, worker IaC 32: pass. **Hosted CI on `61af7bf`/`5f7ac45` must be confirmed green before approval** |
+| Fix for that failure | commit `61af7bf` plus every offline data-plane step re-run locally | preflight 17, db-config 60, scan-worker 14, controls 11, url-processor 14, web-risk 8, runtime 8, what-if 134, worker IaC 32: pass. **Hosted CI on `2237805` (docs-only on top of code commit `5f7ac45`): `oidc`, `data-plane`, `compiled-iac` all success** |
 | Real PostgreSQL 16 harness (migrations 001-011) | `bash scripts/azure-data/run-disposable-db.sh` | all suites pass incl. 011 (13), budget-exhaustion loop (3), rollback rehearsal (3), admission (6), first-scan (18), preflight |
 | Browser logout / revocation | `CBC_BROWSER_E2E=1` harness | BL01-BL10 pass |
 | Offline route / limiter / headers / theme | `scripts/azure-auth/test-*.ts` | 52 / 10 / 4 / 18 |

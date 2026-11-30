@@ -22,7 +22,7 @@ check("P01 committed profile is structurally valid (placeholders allowed)", vali
   validateProfile(repoProfile, { requireComplete: false }).join("; "));
 const incomplete = validateProfile(repoProfile, { requireComplete: true });
 check("P02 committed profile is refused for real evidence while REQUIRED placeholders remain",
-  incomplete.some((m) => m.includes("REQUIRED placeholders")) && ["subscriptionId", "tenantId", "web.publicOrigin", "web.oidcIssuer", "web.oidcClientId"].every((k) => incomplete.join(" ").includes(k)));
+  incomplete.some((m) => m.includes("REQUIRED placeholders")) && ["web.publicOrigin", "web.oidcIssuer", "web.oidcClientId"].every((k) => incomplete.join(" ").includes(k)) && !incomplete.join(" ").includes("subscriptionId") && !incomplete.join(" ").includes("tenantId"));
 {
   const coll = read("scripts/azure-data/check-deployment-name-collisions.mjs");
   const listed = [...coll.matchAll(/\['(Microsoft\.[^']+)','([^']+)'\]/g)].map((m) => (m[1] + "/" + m[2]).toLowerCase()).sort();

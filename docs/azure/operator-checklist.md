@@ -16,7 +16,7 @@ Tick each step only after its evidence exists. Commands: `ordered-commands-20261
 | R4 | Merge #58 then #59; confirm CI on the merged `master` SHA (this is the deployment commit) | **founder** (names Vercel per AGENTS.md section 20) | merged SHA | section 3 |
 | R5 | Entra authentication on the existing PostgreSQL server (password auth stays); confirm restart behaviour first | **founder** (names the server) | `E6` re-capture | OC 3 |
 | R6 | Private network: what-if, `check-cleanstart-whatif --component network`, human review, apply; read the new default domain (`publicOrigin`) | **founder** | guard output, domain | OC 5 |
-| R7 | **Entra External ID** app registration (redirect `<publicOrigin>/auth/callback`), certificate, three Key Vault secrets (temporary Secrets Officer role, removed after); complete the profile (`publicOrigin`, `oidcIssuer`, `oidcClientId`) | **founder** | issuer, client ID (no secrets) | OC 6 |
+| R7 | **Entra External ID** app registration (redirect `<publicOrigin>/auth/callback`), certificate, three Key Vault secrets (you already hold Secrets Officer per E8; no role change); complete the profile (`publicOrigin`, `oidcIssuer`, `oidcClientId`) | **founder** | issuer, client ID (no secrets) | OC 6 |
 | R8 | Build the web and worker images by digest (build only, no deploy) | **founder** (dispatch) | digests | OC 7; section 6 S1 |
 | R9 | Web: what-if, guard, apply with `minReplicas=0`; `/api/healthz` 200 | **founder** (environment + digest) | guard output, revision | OC 7 |
 | R10 | **Worker identity only** (`provisionWorkerIdentity=true`): what-if, `--component worker-identity`, apply; read its principal ID. No job, no schedule | **founder** | guard output, principal ID | OC 4 (4a) |
@@ -72,6 +72,8 @@ Each line prints `ok <name>` or `FAIL <name> (see <dir>/<name>.err)`. A `FAIL` w
 
 > Exact ordered commands for stages after the inventory (Entra on the server, network, Key Vault secrets, web, database, worker) and the open blockers: `ordered-commands-20261129.md`.
 
+> **Live run 2026-11-30:** results and the N3 fix are in `inventory-live-results-20261130.md`; re-run the collector once to regenerate the evidence.
+>
 > **Windows collector (no bash needed):** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\azure-hosting\inventory-readonly.ps1` (or `pwsh`). It uses your existing `az login`, runs only show/list calls, refuses to write inside the repository, and writes E1-E8, E10-E12, N1-N6, `inventory.json`, `planned.json`, `profile-values.json` and a hashed `MANIFEST.json` to `%USERPROFILE%\cbc-inventory-<UTC>`. Then run `node scripts\azure-data\check-deployment-name-collisions.mjs <dir>\planned.json <dir>\inventory.json`. E9 (cost) and N7 (pricing) stay manual.
 
 ## 2. Vercel release isolation — approval: founder (dashboard change; merge statement)

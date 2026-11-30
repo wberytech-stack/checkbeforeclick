@@ -8,8 +8,8 @@
     "Gate 008E: the web app and worker job run in the NEW private-network environment (network.environmentName), never in existing.environmentName."
   ],
   "schemaVersion": 1,
-  "subscriptionId": "REQUIRED:subscription GUID from `az account show --query id`",
-  "tenantId": "REQUIRED:tenant GUID from `az account show --query tenantId`",
+  "subscriptionId": "62396a6e-7161-417b-b731-c2a51fed34d4",
+  "tenantId": "c1ee93a7-7bcb-4268-a528-cec5cf08b46d",
   "resourceGroup": "rg-cbc-prod-canadacentral-001",
   "location": "canadacentral",
   "existing": {

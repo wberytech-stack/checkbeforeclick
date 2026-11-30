@@ -97,7 +97,7 @@ Expect exactly six `Create`s and no `Modify` or `Delete`. After a human review a
 
 Portal, in the External ID tenant: confidential app registration; redirect URI exactly `<publicOrigin>/auth/callback`; sign-up/sign-in flow. Record the issuer (`https://<tenant>.ciamlogin.com/<tenant-id>/v2.0`) and client ID.
 
-The founder needs permission to write secrets. Grant yourself **Key Vault Secrets Officer on the vault only for this step**, removing it afterwards (a role change, so approval names it): `az role assignment create --assignee <your objectId> --role "Key Vault Secrets Officer" --scope $(az keyvault show -n $KV --query id -o tsv)`.
+The founder needs permission to write secrets. **Live evidence E8 (2026-11-30) shows you already hold Key Vault Secrets Officer on the vault, so no role change is needed;** skip the next command unless E8 changes: `az role assignment create --assignee <your objectId> --role "Key Vault Secrets Officer" --scope $(az keyvault show -n $KV --query id -o tsv)`.
 ```powershell
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 -subj "/CN=cbc-azweb"       # upload cert.pem to the app registration
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("key.pem"))  | Set-Content -NoNewline key.b64

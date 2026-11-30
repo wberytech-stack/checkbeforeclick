@@ -120,18 +120,21 @@ if ($pg -ne $null -and $pg.id) {
     Write-Host "FAIL $n (PostgreSQL server id not available; skipped)"
   }
 }
-$vnets = Invoke-Evidence 'N3-vnets' @('network', 'vnet', 'list')
+# The installed CLI requires -g for `network vnet list`. N3-vnets lists the target resource group (with address prefixes);
+# N3-vnets-all lists virtual networks in the whole subscription by name (resource list has no group requirement).
+$vnets = Invoke-Evidence 'N3-vnets' @('network', 'vnet', 'list', '-g', $ResourceGroup)
+$vnetsAll = Invoke-Evidence 'N3-vnets-all' @('resource', 'list', '--resource-type', 'Microsoft.Network/virtualNetworks')
 $zones = Invoke-Evidence 'N4-private-dns-zones' @('network', 'private-dns', 'zone', 'list')
 $pes   = Invoke-Evidence 'N5b-private-endpoints' @('network', 'private-endpoint', 'list')
-$pNet  = Invoke-Evidence 'N6-provider-network' @('provider', 'show', '--namespace', 'Microsoft.Network')
-$pApp  = Invoke-Evidence 'N6-provider-app' @('provider', 'show', '--namespace', 'Microsoft.App')
+$pNet  = Invoke-Evidence 'N6-provider-network' @('provider', 'show', '--namespace', 'Microsoft.Network') { param($o) [pscustomobject]@{ namespace = $o.namespace; registrationState = $o.registrationState } }
+$pApp  = Invoke-Evidence 'N6-provider-app' @('provider', 'show', '--namespace', 'Microsoft.App') { param($o) [pscustomobject]@{ namespace = $o.namespace; registrationState = $o.registrationState } }
 
 # ---- derived inputs for the offline guards ---------------------------------------------------------------------------
 $supported = @('microsoft.app/containerapps','microsoft.app/jobs','microsoft.app/managedenvironments','microsoft.managedidentity/userassignedidentities',
   'microsoft.containerregistry/registries','microsoft.keyvault/vaults','microsoft.dbforpostgresql/flexibleservers','microsoft.operationalinsights/workspaces',
   'microsoft.network/virtualnetworks','microsoft.network/privateendpoints','microsoft.network/privatednszones')
 $seen = @{}; $inv = @()
-foreach ($set in @($res, $vnets, $zones, $pes)) {
+foreach ($set in @($res, $vnets, $vnetsAll, $zones, $pes)) {
   foreach ($r in @($set)) {
     if ($r -eq $null -or -not $r.type -or -not $r.name) { continue }
     $k = ([string]$r.type).ToLowerInvariant() + '/' + ([string]$r.name).ToLowerInvariant()

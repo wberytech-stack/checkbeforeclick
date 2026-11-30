@@ -5,14 +5,18 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 const dir = process.argv[2];
 assert.ok(dir, "usage: check-inventory-output.mjs <dir>");
+const inv0 = () => JSON.parse(readFileSync(path.join(dir, "inventory.json"), "utf8"));
 const j = (f) => JSON.parse(readFileSync(path.join(dir, f.endsWith(".json") ? f : f + ".json"), "utf8"));
-for (const f of ["E1-account","E2-resources","E3-environment","E4-kv-rbac","E5-kv-secret-names","E6-postgres","E7-databases","E8-kv-roles","E10-deployments","E11-containerapps","E12-jobs","N1-private-link-resources","N2-postgres-network","N3-vnets","N4-private-dns-zones","N5-private-endpoint-connections","N6-provider-network","N6-provider-app","inventory","planned","profile-values","MANIFEST"]) {
+for (const f of ["E1-account","E2-resources","E3-environment","E4-kv-rbac","E5-kv-secret-names","E6-postgres","E7-databases","E8-kv-roles","E10-deployments","E11-containerapps","E12-jobs","N1-private-link-resources","N2-postgres-network","N3-vnets","N3-vnets-all","N4-private-dns-zones","N5-private-endpoint-connections","N6-provider-network","N6-provider-app","inventory","planned","profile-values","MANIFEST"]) {
   assert.ok(existsSync(path.join(dir, f + ".json")), "missing " + f + ".json");
 }
 assert.equal(j("E3-environment").vnetConfiguration, null);
 assert.deepEqual(j("E5-kv-secret-names"), ["cbc-shared-google-web-risk-api-key"]);
 assert.deepEqual(j("E7-databases"), ["postgres", "cbc_prod"]);
 assert.deepEqual(j("N1-private-link-resources"), ["postgresqlServer"]);
+assert.equal(j("N6-provider-network").registrationState, "Registered");
+assert.ok(JSON.stringify(j("N6-provider-app")).length < 1000, "N6 must be projected");
+assert.ok(inv0().resources.some((r) => r.name === "vnet-elsewhere"), "subscription-wide virtual networks must reach inventory.json");
 assert.equal(j("E6-postgres").auth.activeDirectoryAuth, "Disabled");
 assert.equal(j("E6-postgres").backup.backupRetentionDays, 7);
 assert.deepEqual(j("E12-jobs"), []);

@@ -133,7 +133,17 @@ if [ "${CBC_BROWSER_E2E:-}" = "1" ]; then
   node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/azure-data/validate-browser-logout-e2e.mjs
 fi
 
+# Deployment prerequisite check (operator script) must pass on a database with 011, and must FAIL after the rollback below.
+echo "verify 011 prerequisite (present)"
+PGPASSWORD="$OWNER_PW" "${PSQL[@]}" -d cbc_test -v ON_ERROR_STOP=1 -f "$ROOT/scripts/azure-data/verify-schema-011.sql"
+
 # Rollback rehearsal for 011 (disposable cluster only; runs LAST because it removes the 011 objects).
 echo "rehearse 011 rollback"
 PGPASSWORD="$OWNER_PW" PGOPTIONS="-c client_min_messages=warning" "${PSQL[@]}" -d cbc_test -f "$ROOT/infra/db/rollback/011_scan_expiry_fairness_budget_down.sql"
 node scripts/azure-data/validate-011-rollback-db.mjs
+
+echo "verify 011 prerequisite (absent after rollback must fail)"
+if PGPASSWORD="$OWNER_PW" "${PSQL[@]}" -d cbc_test -v ON_ERROR_STOP=1 -f "$ROOT/scripts/azure-data/verify-schema-011.sql" >/dev/null 2>&1; then
+  echo "FAIL: prerequisite check passed on a schema without 011"; exit 1
+fi
+echo "PASS: prerequisite check rejects a schema without 011"

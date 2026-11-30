@@ -5,7 +5,7 @@ Nothing here has been performed. Each item names who acts. It implements option 
 
 ## A. Governance (founder-only; docs-only gate per AGENTS.md section 19)
 * Exact patch: `docs/governance/proposed-amendment-agents-md.patch` (verified with `git apply --check -p0`; applies cleanly to the
-  current `AGENTS.md`). It (1) adds the exception clause to section 8, first bullet, and (2) appends section 20A.
+  current `AGENTS.md`). It (1) adds a consistent exception clause to sections 6.3, 8 (first bullet) and 20 (what agents may do; credentials), and (2) appends section 20A, whose provenance rule is a founder-merged PR and whose item 7 excludes production resource groups unless named and approved.
 * To adopt, in a new docs-only gate branch from master: `git apply -p0 docs/governance/proposed-amendment-agents-md.patch`,
   add the first authorization record under `docs/authorizations/` (scope, spend cap, expiry <= 30 days), review, merge.
 * Not adopting it is fully workable (option C: operator-assistant model). Nothing in the Azure release path depends on adoption.

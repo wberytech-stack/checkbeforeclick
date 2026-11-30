@@ -17,7 +17,8 @@ run E4-kv-rbac            az keyvault show -n "$KV" --query "properties.enableRb
 run E5-kv-secret-names    az keyvault secret list --vault-name "$KV" --query "[].name"
 run E6-postgres           az postgres flexible-server show -g "$RG" -n "$PG" --query "{v:version,auth:authConfig,state:state,sku:sku.name}"
 run E7-databases          az postgres flexible-server db list -g "$RG" -s "$PG" --query "[].name"
-run E8-kv-roles           az role assignment list --scope "$(az keyvault show -n "$KV" --query id -o tsv 2>/dev/null)" --include-inherited
+KV_ID="$(az keyvault show -n "$KV" --query id -o tsv 2>/dev/null)"
+if [ -n "$KV_ID" ]; then run E8-kv-roles az role assignment list --scope "$KV_ID" --include-inherited; else echo "FAIL E8-kv-roles (Key Vault id not found; skipped)"; fi
 run E10-deployments       az deployment group list -g "$RG" --query "[].{n:name,t:properties.timestamp,s:properties.provisioningState}"
 run E11-containerapps     az containerapp list -g "$RG" --query "[].{n:name,rev:properties.latestRevisionName,min:properties.template.scale.minReplicas,max:properties.template.scale.maxReplicas}"
 run E12-jobs              az containerapp job list -g "$RG" --query "[].{n:name,cron:properties.configuration.scheduleTriggerConfig.cronExpression,state:properties.provisioningState}"

@@ -75,11 +75,20 @@ export function parseScanRead(value: unknown, id: string): AzureScanView {
   }, evidence };
 }
 
-export function scanPresentation(scan: AzureScanView["scan"]): { label: string; description: string } {
-  if (scan.status === "pending" || scan.status === "processing")
-    return { label: "Checking…", description: "Your scan is queued or running." };
+/** After this long without a result the customer is told plainly that the check is delayed. */
+export const DELAYED_AFTER_SECONDS = 90;
+export const WAIT_TIMEOUT_MESSAGE =
+  "This check is not complete, so this link has NOT been assessed. Do not treat it as safe. Check again later; the result will appear in your recent scans.";
+
+/** Truthful wording for every state. While processing is incomplete nothing resembles a verdict, and a delay never reads as "no threat found". */
+export function scanPresentation(scan: AzureScanView["scan"], waitedSeconds = 0): { label: string; description: string } {
+  if (scan.status === "pending" || scan.status === "processing") {
+    if (waitedSeconds >= DELAYED_AFTER_SECONDS)
+      return { label: "Still waiting in the queue", description: "Checks are taking longer than usual. This link has not been assessed yet, so do not treat it as safe. You can leave this page; the result will appear in your recent scans." };
+    return { label: "Checking…", description: "Your scan is queued or running. No result yet, and this link has not been assessed." };
+  }
   if (scan.status === "failed")
-    return { label: "Check unavailable", description: "The scan did not finish. Do not assume this link is safe." };
+    return { label: "Check unavailable", description: "The scan did not finish, so no safety assessment was completed. Do not assume this link is safe. Try again later or verify it independently." };
   if (scan.verdict === "dangerous")
     return { label: "Dangerous — do not open", description: "High-risk signals were detected. Do not visit this link." };
   if (scan.verdict === "suspicious")

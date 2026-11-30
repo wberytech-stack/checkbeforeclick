@@ -90,6 +90,9 @@ jobs:
       - name: Offline Azure browser security headers regression tests
         run: node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning scripts/azure-auth/test-security-headers.mjs
 
+      - name: Live performance measurement tool (offline mock server)
+        run: node scripts/azure-hosting/test-measure-live-performance.mjs
+
       - name: Read-only Azure inventory script guard
         run: node scripts/azure-hosting/test-inventory-readonly.mjs
 

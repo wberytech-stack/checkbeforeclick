@@ -41,6 +41,8 @@ function normalizeAddress(raw: string): string | null {
   const bracketed = /^\[([0-9a-fA-F:.]+)\](?::\d{1,5})?$/.exec(value);
   if (bracketed) value = bracketed[1];
   else if (/^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/.test(value)) value = value.slice(0, value.lastIndexOf(":"));
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value);
+  if (mapped) value = mapped[1]; // IPv4-mapped IPv6 is the same client as the plain IPv4 address
   const family = isIP(value);
   if (family === 4) return value;
   if (family === 6) {
@@ -82,7 +84,7 @@ export class AuthAbuseLimiter {
   private aggregate = new Map<AuthRoute, Bucket>();
   private now: () => number;
   private maxClients: number;
-  constructor(now: () => number = () => Date.now(), maxClients = 5000) { this.now = now; this.maxClients = maxClients; }
+  constructor(now: () => number = () => performance.now(), maxClients = 5000) { this.now = now; this.maxClients = maxClients; }
 
   private hit(map: Map<string, Bucket> | Map<AuthRoute, Bucket>, key: string, limit: number, windowMs: number): Decision {
     const m = map as Map<string, Bucket>;
@@ -93,8 +95,11 @@ export class AuthAbuseLimiter {
     b.count++;
     return { allow: true };
   }
+  private lastSweep = Number.NEGATIVE_INFINITY;
   private sweep(windowMs: number): void {
     const t = this.now();
+    if (t >= this.lastSweep && t - this.lastSweep < windowMs / 4) return; // at most a few sweeps per window
+    this.lastSweep = t;
     for (const [k, b] of this.clients) if (t - b.start >= windowMs || t < b.start) this.clients.delete(k);
   }
   check(route: AuthRoute, client: string | null): Decision {
@@ -118,12 +123,22 @@ export function sharedLimiter(): AuthAbuseLimiter {
   return (g[SINGLETON] ??= new AuthAbuseLimiter());
 }
 
+let warned = false;
+/** One operational line per process (no addresses): without a verified ingress header, one host can exhaust the aggregate bucket. */
+function warnAggregateOnly(): void {
+  if (warned) return;
+  warned = true;
+  try { console.warn("auth abuse limiter: no trusted client address configured; aggregate limits only"); } catch { /* ignore */ }
+}
+
 /** Returns a generic 429 when limited, otherwise null. Never throws: limiter faults must not open or break login. */
 export function guardAuthRoute(
   request: Request, route: AuthRoute, env: Record<string, string | undefined>, limiter: AuthAbuseLimiter = sharedLimiter(),
 ): Response | null {
   let decision: Decision;
-  try { decision = limiter.check(route, clientKey(request, parseTrustedIngress(env))); }
+  const ingress = parseTrustedIngress(env);
+  if (!ingress) warnAggregateOnly();
+  try { decision = limiter.check(route, clientKey(request, ingress)); }
   catch { return null; }
   if (decision.allow) return null;
   return new Response("Too many sign-in attempts. Please wait a moment and try again.", {

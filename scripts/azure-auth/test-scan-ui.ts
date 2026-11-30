@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { validateSubmittedUrl, parseScanCreated, parseScanRead, scanPresentation } from "../../src/client/azureScanUi.ts";
+import { validateSubmittedUrl, parseScanCreated, parseScanRead, scanPresentation, DELAYED_AFTER_SECONDS, WAIT_TIMEOUT_MESSAGE } from "../../src/client/azureScanUi.ts";
 
 import { parseAzureThemePreference, resolveAzureDarkTheme } from "../../src/client/azureTheme.ts";
 
@@ -53,3 +53,25 @@ check("light preference stays light on a dark system", () => assert.equal(resolv
 check("system preference follows dark OS setting", () => assert.equal(resolveAzureDarkTheme("system", true), true));
 check("system preference follows light OS setting", () => assert.equal(resolveAzureDarkTheme("system", false), false));
 console.log(`Azure scan UI: ${count} offline assertions passed`);
+
+const pendingScan = { ...payload.scan, status: "pending", verdict: null, ai_explanation: null, recommended_action: null } as ReturnType<typeof parseScanRead>["scan"];
+check("in-progress scan never resembles a verdict and states it is not assessed", () => {
+  const p = scanPresentation(pendingScan, 5);
+  assert.match(p.label, /Checking/); assert.match(p.description, /not been assessed/i); assert.doesNotMatch(p.label + p.description, /\b(safe|no threat)\b(?! it)/i);
+});
+check("a delayed queue is disclosed plainly and never implies safety", () => {
+  const p = scanPresentation(pendingScan, DELAYED_AFTER_SECONDS);
+  assert.match(p.label, /waiting/i); assert.match(p.description, /not been assessed/i); assert.match(p.description, /do not treat it as safe/i);
+  assert.equal(scanPresentation(pendingScan, DELAYED_AFTER_SECONDS - 1).label, "Checking…");
+});
+check("processing and pending are presented identically; completed scans ignore wait time", () => {
+  assert.deepEqual(scanPresentation({ ...pendingScan, status: "processing" } as typeof pendingScan, 200), scanPresentation(pendingScan, 200));
+  assert.deepEqual(scanPresentation(payload.scan as typeof pendingScan, 9999), scanPresentation(payload.scan as typeof pendingScan, 0));
+});
+check("failed or expired scan says no assessment was completed", () => {
+  const p = scanPresentation({ ...pendingScan, status: "failed", verdict: "unknown" } as typeof pendingScan);
+  assert.match(p.description, /no safety assessment was completed/i); assert.match(p.description, /do not assume/i);
+});
+check("polling timeout message says not complete, not assessed, not safe", () => {
+  assert.match(WAIT_TIMEOUT_MESSAGE, /not complete/i); assert.match(WAIT_TIMEOUT_MESSAGE, /NOT been assessed/); assert.match(WAIT_TIMEOUT_MESSAGE, /not treat it as safe/i);
+});

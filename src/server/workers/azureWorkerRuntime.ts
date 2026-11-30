@@ -49,7 +49,12 @@ export const ATTEST_WORKER_ROLE = `SELECT current_user AS role,
   has_table_privilege(current_user, 'public.scans', 'INSERT,UPDATE,DELETE') AS scan_write,
   has_table_privilege(current_user, 'public.evidence_items', 'INSERT,UPDATE,DELETE') AS evidence_write,
   has_table_privilege(current_user, 'public.vendor_results', 'INSERT,UPDATE,DELETE') AS vendor_write,
-  has_table_privilege(current_user, 'public.scan_job_outbox', 'SELECT,INSERT,UPDATE,DELETE') AS outbox_access
+  has_table_privilege(current_user, 'public.scan_job_outbox', 'SELECT,INSERT,UPDATE,DELETE') AS outbox_access,
+  -- Deployment prerequisite: migration 011 must be applied. A worker on an older schema would otherwise run
+  -- without the provider budget and stale-scan recovery, so it refuses to claim anything.
+  (COALESCE(has_function_privilege(current_user, to_regprocedure('public.app_expire_stale_scans_batch(integer,integer)'), 'EXECUTE'), false)
+   AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.app_provider_budget_reserve(text,integer,integer,integer)'), 'EXECUTE'), false)
+   AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.app_release_scan_job(uuid,uuid)'), 'EXECUTE'), false)) AS schema_011
 FROM pg_catalog.pg_roles r WHERE r.rolname = current_user`;
 
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -66,7 +71,8 @@ function attested(rows: Record<string, unknown>[]): boolean {
   const r = rows[0];
   return r?.role === "cbc_worker" &&
     ["rolsuper", "rolcreatedb", "rolcreaterole", "rolbypassrls", "rolinherit", "web_member",
-      "scan_write", "evidence_write", "vendor_write", "outbox_access"].every(k => r[k] === false);
+      "scan_write", "evidence_write", "vendor_write", "outbox_access"].every(k => r[k] === false) &&
+    r.schema_011 === true;
 }
 
 /** One invocation, one bounded claim, one isolated worker pool. No timers or

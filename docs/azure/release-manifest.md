@@ -8,7 +8,7 @@ merge, deployment, migration application, configuration and paid provider calls 
 | --- | --- |
 | Repository | wberytech-stack/checkbeforeclick |
 | Candidate branch / PR | `gate-008b-azure-oidc-foundation` / draft PR #59 (base `master`) |
-| Candidate code commit | `5f7ac456dabf75d0dc4f0c8a2e6bccceae223747` (later commits on the branch may only add docs; re-confirm before approval) |
+| Candidate code commit | see section 7 (final head is recorded there after the freeze fixes; later commits may only add docs; re-confirm before approval) |
 | `master` at preparation | `c8c4d6ba95c15003b054cc6980cdb8e0694fa38c` |
 | Companion PR | draft PR #58 (`gate-008a-azure-data-plane`, head `8641e3b`); #59 carries a temporary copy of the PG pool from #58. Merge #58 first, then #59 |
 | Pre-merge gate | final-SHA CI green; Codex review of the final SHA (request comment 7264568406 pending); founder approval naming Vercel (see `release-path-exact-changes.md`) |
@@ -23,7 +23,7 @@ runtime import, job-first lock order, stress and budget-loop tests), `5f7ac45` r
 | 001-005 | initial schema, tenant isolation, fast path, identity/integrity | de7774bf17695cbd, bb2d5683722e86f7, 50af7e98d2475bcd, 89776443d1dae5fb, f108b46b72a0a7bb | validated on disposable PG 16 |
 | 006-007 | OIDC login state, durable sessions | 09896288a30b391c, 6bc7aa76bae2ab8b | |
 | 008-010 | scan outbox, lease-bound completion, composite tenant FK | d62184fb15afa891, 49686a9c7c154459, 6988a5ce33d541d8 | |
-| **011** | expiry, tenant-fair claim, provider budget, release | 3df1c08304c522b5 | additive; replaces `app_claim_scan_jobs` (same signature); **draft, never applied anywhere** |
+| **011** | expiry, tenant-fair claim, provider budget, release | 78efd44a539ee2fe | additive; replaces `app_claim_scan_jobs` (same signature); **draft, never applied anywhere** |
 
 **Ordering rule (important):** apply 011 **before** the new web image or worker job runs. The web calls `app_expire_stale_scans` on every scan submission (without 011 every
 submission returns 503) and the worker reserves budget through `app_provider_budget_reserve` (without 011 no job is processed; jobs stay queued, never completed wrongly).
@@ -65,3 +65,11 @@ Images: `Dockerfile.azure-web`, `Dockerfile.azure-worker`; the Azure-native flav
 * A crash after a budget reservation consumes that unit and a retry reserves another (conservative; bounded by 8 attempts and the caps).
 * Per-client auth limiting is off until the ingress header is verified; aggregate limits and a single staging replica apply.
 * Worker drain capacity (batch 1, one run per cron tick) is the real throughput limit; the budget defaults must not be raised without raising it deliberately.
+
+## 7. Release-freeze update (2026-11-29)
+Changes after the first manifest, all defects or acceptance prerequisites (no feature expansion):
+* Independent fresh-context review of `f829f2a..8a4ea0f` (`independent-review-procedure.md`): no P0/P1; the P2 governance-patch inconsistency and the P3 items are fixed (migration 011 hash above changed: viewers excluded and a one-hour minimum age in the tenant expiry, test E07; limiter hardening; inventory output ignored).
+* Migration 011 is now an enforced deployment prerequisite: `verify-schema-011.sql` (operator gate, harness-tested both present and absent), worker attestation refuses to claim without 011 (tests R09 and L04), web fails closed with 503.
+* Customer wording: in-progress, delayed-queue, polling-timeout and failed/expired states state plainly that no safety assessment was completed (tests in `test-scan-ui.ts`); the 429 message notes in-progress checks count toward the limit.
+* `measure-live-performance.mjs` and `operator-checklist.md` added for live acceptance.
+Codex review of the final SHA is still requested (comment 7264568406) and unanswered.

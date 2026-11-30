@@ -137,6 +137,14 @@ try {
     assert.equal(await code(() => worker.query("SELECT * FROM public.provider_budget_usage")), "42501");
     assert.equal(await code(() => app.query("SELECT * FROM public.provider_budget_usage")), "42501");
   });
+  await check("E07 viewers cannot expire scans; the tenant path rejects any age below one hour", async () => {
+    const v = await signIn("viewer-v");
+    await owner.query("UPDATE public.memberships SET role='viewer' WHERE user_id=$1 AND organization_id=$2", [v.user, v.org]);
+    assert.equal(await code(() => tenant(v, x => x.query("SELECT public.app_expire_stale_scans(3600)"))), "42501");
+    await owner.query("UPDATE public.memberships SET role='member' WHERE user_id=$1 AND organization_id=$2", [v.user, v.org]);
+    assert.equal(await code(() => tenant(v, x => x.query("SELECT public.app_expire_stale_scans(300)"))), "22023");
+    assert.equal(await code(() => tenant(v, x => x.query("SELECT public.app_expire_stale_scans(3600)"))), null);
+  });
   await check("R01 release is lease-bound, refunds the attempt, returns the job to ready and rejects stale/foreign tokens", async () => {
     const who = await signIn("release-x");
     const id = await create(who, "https://example.org/rel");

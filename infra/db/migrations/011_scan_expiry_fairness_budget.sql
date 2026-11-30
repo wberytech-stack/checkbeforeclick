@@ -2,6 +2,7 @@
 -- platform-wide provider budget. DRAFT ONLY: validate on a disposable cluster; founder approval
 -- is required before applying to any persistent database. Requires migrations 001-010.
 -- Run as the schema owner, not cbc_app or cbc_worker.
+-- Operator note: CREATE INDEX below briefly blocks writes to public.scans; apply during a quiet period (clean-start staging: no traffic).
 BEGIN;
 
 DO $guard$
@@ -94,8 +95,13 @@ BEGIN
   IF v_user IS NULL OR v_org IS NULL THEN
     RAISE EXCEPTION 'app_expire_stale_scans: missing session context' USING ERRCODE = '28000';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.memberships m WHERE m.user_id = v_user AND m.organization_id = v_org) THEN
-    RAISE EXCEPTION 'app_expire_stale_scans: caller is not a member of the organization' USING ERRCODE = '42501';
+  -- Same roles that may create scans; viewers cannot fail anyone's queued work. The tenant path never accepts an
+  -- age below one hour, so a caller cannot shorten the recovery window.
+  IF NOT EXISTS (SELECT 1 FROM public.memberships m WHERE m.user_id = v_user AND m.organization_id = v_org AND m.role <> 'viewer') THEN
+    RAISE EXCEPTION 'app_expire_stale_scans: caller may not expire scans for this organization' USING ERRCODE = '42501';
+  END IF;
+  IF p_max_age_seconds IS NULL OR p_max_age_seconds < 3600 THEN
+    RAISE EXCEPTION 'invalid expiry request' USING ERRCODE = '22023';
   END IF;
   RETURN public.app_expire_stale_scans_internal(v_org, p_max_age_seconds, 50);
 END;

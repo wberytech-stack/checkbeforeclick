@@ -128,9 +128,9 @@ CI recompiles both templates (`--compiled-drift`), so the guard and the Bicep ou
    - then `ALTER ROLE … NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` (and `NOINHERIT` for `cbc_worker`).
 
    A plain password role named `cbc_app` would **not** accept the managed-identity token, and every login would fail. Migration 005 refuses to run if `cbc_app` is missing or privileged. Migration 008 requires `cbc_worker`.
-4. **Apply migrations `001` → `010` in order** as the owner, one transaction each. No extensions are needed, so there is no `azure.extensions` change.
+4. **Apply migrations `001` → `011` in order** as the owner, one transaction each. No extensions are needed, so there is no `azure.extensions` change.
 5. **Insert the issuer** into `trusted_identity_issuers`.
-6. **Run `azure-runtime-preflight.mjs`** against the new database. Its CLI is currently hard-restricted to the disposable `127.0.0.1/cbc_test`; a live variant is a separate approved change. Expect: 2 roles, no admin or BYPASSRLS, RLS on 14 tables, no direct protected writes, correct function grants.
+6. **Run `azure-runtime-preflight.mjs`** against the new database. Its CLI is currently hard-restricted to the disposable `127.0.0.1/cbc_test`; a live variant is a separate approved change. Expect: 2 roles, no admin or BYPASSRLS, RLS on 15 tables, no direct protected writes, correct function grants.
 7. **Rollback** before any user data exists: `DROP DATABASE cbc_cleanstart` and drop the two roles. Other databases and the server are never touched. After users exist, use point-in-time restore of the server (confirm the retention window in E6) under a separately approved runbook.
 
 ## 6. Staged acceptance matrix (each stage separately approved; stop on any failure)
@@ -157,6 +157,6 @@ CI recompiles both templates (`--compiled-drift`), so the guard and the Bicep ou
 4. Approval of each stage S0–S9 individually.
 
 ## 8. Known gaps (offline follow-ups, not blockers for S0)
-- **Closed:** migrations 001–010 and every database suite now also run with a **non-superuser, non-BYPASSRLS** owner that is a member of `azure_pg_admin` with `CREATEDB` and `CREATEROLE` (`CBC_TEST_OWNER_MODE=azure-like`, in CI). All suites pass, including the owner-level integrity triggers and the runtime-role preflight.
+- **Closed:** migrations 001–011 and every database suite now also run with a **non-superuser, non-BYPASSRLS** owner that is a member of `azure_pg_admin` with `CREATEDB` and `CREATEROLE` (`CBC_TEST_OWNER_MODE=azure-like`, in CI). All suites pass, including the owner-level integrity triggers and the runtime-role preflight.
 - `azure-runtime-preflight.mjs` cannot target a live database by design. A read-only live mode needs its own reviewed change.
 - **Closed:** `cleanstart-runtime-preflight.md` now says 001–010.

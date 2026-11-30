@@ -9,7 +9,7 @@ const config: DatabaseConfig = {
 };
 const role = { role: "cbc_worker", rolsuper: false, rolcreatedb: false, rolcreaterole: false,
   rolbypassrls: false, rolinherit: false, web_member: false, scan_write: false,
-  evidence_write: false, vendor_write: false, outbox_access: false };
+  evidence_write: false, vendor_write: false, outbox_access: false, schema_011: true };
 const ID = "11111111-1111-4111-8111-111111111111";
 function harness(overrides: Partial<WorkerRuntimeDeps> = {}, row: Record<string, unknown> = role) {
   let created = 0, closed = 0, ran = 0, queries = 0;
@@ -88,5 +88,13 @@ await check("R08 close failure does not leak credentials or falsely fail complet
   const h = harness({ createPool: () => ({ query: async () => ({ rows: [role] }), end: async () => { throw Error("secret"); } }) });
   assert.equal((await runAzureWorkerRuntime(h.deps)).completed, 0);
 });
+await check("R09 migration 011 is a prerequisite: missing or unprivileged 011 functions stop the worker before any claim", async () => {
+  for (const schema_011 of [false, null, undefined, "true"]) {
+    const h = harness({}, { ...role, schema_011 });
+    await assert.rejects(() => runAzureWorkerRuntime(h.deps), WorkerRuntimeError);
+    assert.equal(h.get().ran, 0); assert.equal(h.get().closed, 1);
+  }
+  assert.match(ATTEST_WORKER_ROLE, /app_expire_stale_scans_batch/); assert.match(ATTEST_WORKER_ROLE, /app_provider_budget_reserve/); assert.match(ATTEST_WORKER_ROLE, /app_release_scan_job/);
+});
 console.log(`\n=== Azure worker runtime offline: ${passed} passed ===`);
-if (passed !== 8) process.exitCode = 1;
+if (passed !== 9) process.exitCode = 1;

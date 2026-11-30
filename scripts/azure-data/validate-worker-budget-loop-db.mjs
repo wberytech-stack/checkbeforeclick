@@ -2,6 +2,7 @@
 // must not create an unbounded, resource-consuming retry loop, burn retry attempts, or fabricate outcomes.
 import assert from "node:assert/strict";
 import pg from "pg";
+import { ATTEST_WORKER_ROLE } from "../../src/server/workers/azureWorkerRuntime.ts";
 import { runAzureScanWorkerBatch } from "../../src/server/workers/azureScanWorker.ts";
 
 for (const k of ["CBC_DATABASE_URL", "CBC_TEST_OWNER_URL", "CBC_TEST_WORKER_URL"]) {
@@ -65,6 +66,11 @@ try {
     assert.equal((await state(id2)).status, "complete");
     const u = await owner.query("SELECT units FROM public.provider_budget_usage WHERE period_kind='day'");
     assert.equal(u.rows[0].units, 1);
+  });
+  await check("L04 the worker role attestation (real SQL) reports migration 011 present and the role least-privileged", async () => {
+    const r = (await worker.query(ATTEST_WORKER_ROLE)).rows[0];
+    assert.equal(r.schema_011, true); assert.equal(r.role, "cbc_worker");
+    for (const k of ["rolsuper", "rolcreatedb", "rolcreaterole", "rolbypassrls", "web_member", "scan_write", "evidence_write", "vendor_write", "outbox_access"]) assert.equal(r[k], false, k);
   });
   console.log("\n=== Worker budget-exhaustion loop (real PostgreSQL): " + passed + " passed, " + failed + " failed ===");
   if (failed) process.exitCode = 1;

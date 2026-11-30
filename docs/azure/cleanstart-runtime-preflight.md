@@ -11,7 +11,7 @@ independent of Supabase data and legacy migration compatibility.
 - `node scripts/azure-data/test-azure-runtime-preflight.mjs` uses mock catalog
   queries and deliberate privilege/role/RLS mutations. It makes **no** DB,
   network or Azure calls.
-- `scripts/azure-data/run-disposable-db.sh` applies migrations 001–010 to a
+- `scripts/azure-data/run-disposable-db.sh` applies migrations 001–011 to a
   temporary PostgreSQL 16 database on 127.0.0.1. After migrations 009 and 010 it runs
   `node scripts/azure-data/azure-runtime-preflight.mjs --disposable` as the
   actual `cbc_app` and `cbc_worker` roles, using the existing disposable

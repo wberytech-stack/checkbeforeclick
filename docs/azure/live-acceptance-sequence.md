@@ -16,7 +16,7 @@ Accept: tenant/subscription match; the 8 protected resources exist unchanged; Ke
 | --- | --- | --- |
 | S1 | Merge #58 then #59 (after Release-path steps B/D, `release-path-exact-changes.md`), build the image by digest through `azure-deploy.yml` (build only) | CI green on merged SHA; digest recorded |
 | S2a/S2 | Private-network and web what-if (008D/008E) | guard accepts and a human reviews |
-| S4a | PostgreSQL clean-start steps 1-6 (008D section 5): roles `cbc_app`, `cbc_worker`, migrations **001-011 in order** | `azure-runtime-preflight.mjs` passes on `cbc_cleanstart` (now also asserts 011 surfaces) |
+| S4a | PostgreSQL clean-start steps 1-6 (008D section 5): roles `cbc_app`, `cbc_worker`, migrations **001-011 in order**, then `scripts/azure-data/verify-schema-011.sql` must pass before any app or worker starts | `azure-runtime-preflight.mjs` passes on `cbc_cleanstart` (now also asserts 011 surfaces) |
 | S3 | Apply web (`minReplicas` 0 -> 1 for the test), revision ready | `/api/healthz` 200; legacy app unchanged |
 | S5 | Real sign-in, new accounts A and B | each gets an organization; cookie `__Host-cbc-session` HttpOnly/Secure; logout revokes (cookie cleared, `auth_sessions.revoked_at` set, replay 401) |
 | S6 | Scans | A: 201 -> pending -> result, never "safe" from a miss; B gets 404 on A's scan and sees none of A's history; submit 11 rapidly -> 429 with Retry-After and no extra rows |
@@ -25,6 +25,9 @@ Accept: tenant/subscription match; the 8 protected resources exist unchanged; Ke
 | S7b | Recovery drill | stop the job mid-run (or let a lease lapse): scan is retried after the lease, never double-completed; a scan left unprocessed > 3600 s becomes `failed/unknown` on the next submission or run |
 | S8 | Cost check after 7 days | run rate matches `staging-release-candidate.md`; scale-to-zero observed |
 | S9 | Custom domain / cutover | S5-S8 green and separate founder approval |
+
+## Performance and truthfulness (measured, not asserted)
+`scripts/azure-hosting/measure-live-performance.mjs` (offline-tested) records p50/p95/max for page load (TTFB, LCP), authentication entrypoint, session check, scan submission and verdict delivery, with targets in `operator-checklist.md` stage 7; interactive Entra sign-in is timed by hand. Queue-delay and budget-exhaustion wording is checked per the same stage. The single operator checklist is `operator-checklist.md`.
 
 ## Customer-journey acceptance (after S5-S7)
 Run cases A1-A14 of `customer-acceptance-plan.md` on the real origin at 375/768/1440 px in light and dark; attach screenshots under `docs/design/validation/` only if they contain no real identities.

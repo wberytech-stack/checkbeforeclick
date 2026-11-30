@@ -10,6 +10,7 @@ import {
   parseScanCreated,
   parseScanRead,
   scanPresentation,
+  WAIT_TIMEOUT_MESSAGE,
   validateSubmittedUrl,
 } from "../../src/client/azureScanUi";
 
@@ -37,6 +38,8 @@ export default function AzureScanPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const generation = useRef(0);
+  const [waitedSeconds, setWaitedSeconds] = useState(0);
+  const submittedAt = useRef<Record<string, number>>({});
   const { preference: theme, isDark, choose: chooseTheme } = useAzureTheme();
   const [refreshKey, setRefreshKey] = useState(0);
   const [history, setHistory] = useState<AzureHistoryView | null>(null);
@@ -72,6 +75,10 @@ export default function AzureScanPage() {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
+    // Wait is measured from submission (or the server-recorded creation time for a scan opened from history).
+    const startedMs = submittedAt.current[scanId] ?? Date.now();
+    submittedAt.current[scanId] = startedMs;
+    setWaitedSeconds(Math.max(0, Math.floor((Date.now() - startedMs) / 1000)));
 
     async function refresh() {
       try {
@@ -101,8 +108,9 @@ export default function AzureScanPage() {
           setHistoryKey((value) => value + 1);
         }
         if (result.scan.status === "pending" || result.scan.status === "processing") {
+          setWaitedSeconds(Math.max(0, Math.floor((Date.now() - startedMs) / 1000)));
           if (++polls >= MAX_POLLS) {
-            setError("Still processing. Refresh this page later to check the result.");
+            setError(WAIT_TIMEOUT_MESSAGE);
             return;
           }
           timer = setTimeout(refresh, POLL_INTERVAL_MS);
@@ -238,12 +246,13 @@ export default function AzureScanPage() {
       if (response.status === 429) {
         const wait = Number(response.headers.get("retry-after"));
         setSubmitError(Number.isFinite(wait) && wait > 0
-          ? `You have reached the scan limit for now. Try again in about ${wait >= 120 ? Math.ceil(wait / 60) + " minutes" : wait >= 60 ? "a minute" : wait + " seconds"}.`
+          ? `You have reached the scan limit for now (checks still in progress count toward it). Try again in about ${wait >= 120 ? Math.ceil(wait / 60) + " minutes" : wait >= 60 ? "a minute" : wait + " seconds"}.`
           : "You have reached the scan limit for now. Try again shortly.");
         return;
       }
       if (!response.ok) throw new Error("Scan submission failed.");
       const id = parseScanCreated(await response.json());
+      submittedAt.current[id] = Date.now();
       setScanId(id);
       setHistoryKey((value) => value + 1);
       setLoginRequired(false);
@@ -254,7 +263,7 @@ export default function AzureScanPage() {
     }
   }
 
-  const presentation = scan ? scanPresentation(scan.scan) : null;
+  const presentation = scan ? scanPresentation(scan.scan, waitedSeconds) : null;
   const isDangerous = scan?.scan.verdict === "dangerous" && scan.scan.status === "complete";
   const recentScans = history?.scans ?? [];
   const selectedHistory = recentScans.find((item) => item.id === scanId);
@@ -512,7 +521,7 @@ export default function AzureScanPage() {
                           <td className="block px-0 py-1 capitalize lg:table-cell lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Status</span>{item.status}</td>
                           <td className="block px-0 py-1 lg:table-cell lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Risk</span><span className={item.verdict === "dangerous" && item.status === "complete" ? "font-semibold text-rose-700 dark:text-rose-300" : item.verdict === "suspicious" && item.status === "complete" ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{historyRiskLabel(item)}</span></td>
                           <td className="block px-0 py-1 text-xs lg:table-cell lg:whitespace-nowrap lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Submitted</span>{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3"><button type="button" onClick={() => { setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
+                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3"><button type="button" onClick={() => { submittedAt.current[item.id] ??= Date.parse(item.created_at); setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
                             aria-label={"Inspect scan " + item.id}
                             className="rounded-md px-2 py-1 font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300 dark:hover:bg-[#203752]">Inspect</button></td>
                         </tr>

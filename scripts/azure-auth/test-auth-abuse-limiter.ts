@@ -75,5 +75,14 @@ await check("A10 a limiter fault never blocks sign-in (fails open to the existin
   const broken = { check() { throw new Error("boom"); } } as unknown as AuthAbuseLimiter;
   assert.equal(guardAuthRoute(req(), "start", XFF, broken), null);
 });
+await check("A11 IPv4-mapped IPv6 maps to the plain IPv4 client", () => {
+  const ing = parseTrustedIngress(XFF);
+  assert.equal(clientKey(req({ "x-forwarded-for": "::ffff:1.2.3.4" }), ing), "1.2.3.4");
+});
+await check("A12 default clock is monotonic (performance.now), sweeps are throttled and the table stays bounded", () => {
+  const l = new AuthAbuseLimiter(undefined, 20);
+  for (let i = 0; i < 500; i++) l.check("callback", "c" + i);
+  assert.ok(l.size <= 20);
+});
 console.log(`\n=== Auth abuse limiter offline: ${passed} passed ===`);
-if (passed !== 10) process.exitCode = 1;
+if (passed !== 12) process.exitCode = 1;

@@ -68,7 +68,9 @@ function Invoke-Evidence([string]$Name, [string[]]$AzArgs, [scriptblock]$Project
   return $out
 }
 
-function Names($items) { @($items | ForEach-Object { $_.name }) }
+# ConvertFrom-Json turns an empty array into $null; never emit a phantom null item.
+function Items($o) { @($o | Where-Object { $_ -ne $null }) }
+function Names($items) { @(Items $items | ForEach-Object { $_.name }) }
 
 $acct = Invoke-Evidence 'E1-account' @('account', 'show')
 $res  = Invoke-Evidence 'E2-resources' @('resource', 'list', '-g', $ResourceGroup)
@@ -94,19 +96,19 @@ if ($kv -ne $null -and $kv.id) {
   Write-Host 'FAIL E8-kv-roles (Key Vault id not available; skipped)'
 }
 $null = Invoke-Evidence 'E10-deployments' @('deployment', 'group', 'list', '-g', $ResourceGroup) {
-  param($o) , @($o | ForEach-Object { [pscustomobject]@{ n = $_.name; t = $_.properties.timestamp; s = $_.properties.provisioningState } })
+  param($o) , @(Items $o | ForEach-Object { [pscustomobject]@{ n = $_.name; t = $_.properties.timestamp; s = $_.properties.provisioningState } })
 }
 $null = Invoke-Evidence 'E11-containerapps' @('containerapp', 'list', '-g', $ResourceGroup) {
-  param($o) , @($o | ForEach-Object { [pscustomobject]@{ n = $_.name; rev = $_.properties.latestRevisionName; min = $_.properties.template.scale.minReplicas; max = $_.properties.template.scale.maxReplicas } })
+  param($o) , @(Items $o | ForEach-Object { [pscustomobject]@{ n = $_.name; rev = $_.properties.latestRevisionName; min = $_.properties.template.scale.minReplicas; max = $_.properties.template.scale.maxReplicas } })
 }
 $null = Invoke-Evidence 'E12-jobs' @('containerapp', 'job', 'list', '-g', $ResourceGroup) {
-  param($o) , @($o | ForEach-Object { [pscustomobject]@{ n = $_.name; cron = $_.properties.configuration.scheduleTriggerConfig.cronExpression; state = $_.properties.provisioningState } })
+  param($o) , @(Items $o | ForEach-Object { [pscustomobject]@{ n = $_.name; cron = $_.properties.configuration.scheduleTriggerConfig.cronExpression; state = $_.properties.provisioningState } })
 }
 
 # Private-network prerequisites N1-N6 (N7 is the Pricing Calculator; not scripted).
 if ($pg -ne $null -and $pg.id) {
   $null = Invoke-Evidence 'N1-private-link-resources' @('network', 'private-link-resource', 'list', '--id', [string]$pg.id) {
-    param($o) , @($o | ForEach-Object { if ($_.groupId) { $_.groupId } else { $_.properties.groupId } })
+    param($o) , @(Items $o | ForEach-Object { if ($_.groupId) { $_.groupId } else { $_.properties.groupId } })
   }
   $null = Invoke-Evidence 'N5-private-endpoint-connections' @('network', 'private-endpoint-connection', 'list', '--id', [string]$pg.id)
   $null = Invoke-Evidence 'N2-postgres-network' @('postgres', 'flexible-server', 'show', '-g', $ResourceGroup, '-n', $Postgres) {

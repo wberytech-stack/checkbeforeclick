@@ -132,3 +132,8 @@ node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --ex
 if [ "${CBC_BROWSER_E2E:-}" = "1" ]; then
   node --import ./scripts/azure-auth/resolve-ts.mjs --conditions=react-server --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/azure-data/validate-browser-logout-e2e.mjs
 fi
+
+# Rollback rehearsal for 011 (disposable cluster only; runs LAST because it removes the 011 objects).
+echo "rehearse 011 rollback"
+PGPASSWORD="$OWNER_PW" PGOPTIONS="-c client_min_messages=warning" "${PSQL[@]}" -d cbc_test -f "$ROOT/infra/db/rollback/011_scan_expiry_fairness_budget_down.sql"
+node scripts/azure-data/validate-011-rollback-db.mjs

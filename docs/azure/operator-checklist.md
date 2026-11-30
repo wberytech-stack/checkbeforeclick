@@ -41,6 +41,7 @@ Each line prints `ok <name>` or `FAIL <name> (see <dir>/<name>.err)`. A `FAIL` w
 
 **What to send (optional):** E1 (tenant/subscription IDs are identifiers, not secrets, and the profile needs them), E2, E3, E4, E5, E6, E7, E10-E12, and your decision on any E8 finding. Not E9 unless you want a cost review. The agent then fills `infra/azure/cleanstart/cutover-profile.json` and runs, offline, `check-deployment-name-collisions.mjs` and `check-cleanstart-whatif.mjs`. It cannot verify anything it was not sent; missing files are reported "not exercised".
 - [ ] All expectations above met, or each deviation explained and approved by you.
+- [ ] **Entra auth on the server** (inventory 2026-11-29 found it Disabled): see `inventory-reconciliation-20261129.md` S3b, founder-run, before section 4.
 - [ ] Network prerequisites N1-N7 from `gate-008e-private-network.md` captured (read-only).
 - [ ] `cutover-profile.json` REQUIRED fields filled; collision and what-if guards pass.
 

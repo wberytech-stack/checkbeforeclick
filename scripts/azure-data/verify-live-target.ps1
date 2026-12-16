@@ -43,8 +43,12 @@ $admins = @(Az @('postgres','flexible-server','microsoft-entra-admin','list','-g
 $mine = @($admins | Where-Object { $_.objectId -and $_.objectId -eq $me.id })
 if ($mine.Count -ne 1 -or -not $mine[0].principalName) { throw "the signed-in user is not exactly one Entra admin on $srvName (found $($mine.Count)); cannot connect (fail closed)" }
 $adminUser = [string]$mine[0].principalName
-# verify-full against the operating system's trusted roots (libpq 16+), as in the runbook's sslrootcert=system.
-$env:PGPASSWORD = $tok; $env:PGSSLMODE = 'verify-full'; $env:PGSSLROOTCERT = 'system'; $env:PGOPTIONS = '-c default_transaction_read_only=on'
+# verify-full always. Roots: the caller's PGSSLROOTCERT if set (a PEM file), else 'system' (libpq 16+). On Windows, libpq's
+# OpenSSL does not read the Windows certificate store, so 'system' fails ("certificate verify failed", Gate 020A, 2026-12-16):
+# pass the trusted roots as a PEM file in PGSSLROOTCERT there. The mode is never relaxed.
+$rootCert = if ($env:PGSSLROOTCERT) { $env:PGSSLROOTCERT } else { 'system' }
+if ($rootCert -ne 'system' -and -not (Test-Path -LiteralPath $rootCert -PathType Leaf)) { throw "PGSSLROOTCERT file not found: $rootCert" }
+$env:PGPASSWORD = $tok; $env:PGSSLMODE = 'verify-full'; $env:PGSSLROOTCERT = $rootCert; $env:PGOPTIONS = '-c default_transaction_read_only=on'
 try {
   $conn = @('-X','-q','-v','ON_ERROR_STOP=1','-At','-h',$p.database.host,'-U',$adminUser,'-d',$p.database.name)
   $factsLine = (& psql @conn -f (Join-Path $here 'verify-live-target.sql')) -join ''

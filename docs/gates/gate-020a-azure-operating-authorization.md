@@ -33,3 +33,16 @@ Step 5 web what-if session, 2026-12-16. Repository at `62165520e6d7a82a012cfa941
 | 2026-12-16 | Key Vault secret metadata (item 1) | `az keyvault secret list --vault-name kv-cbc-prod-cc-001 --query "[?starts_with(name, 'cbc-azweb-oidc-')].{name:name, enabled:attributes.enabled}"`, metadata only; `az keyvault secret show` was declined because it returns the value | `cbc-azweb-oidc-client-cert`, `cbc-azweb-oidc-client-key` and `cbc-azweb-oidc-state-keys` exist and are enabled. No secret value was read |
 | 2026-12-16 | End of session | `az logout` | Exit 0 |
 
+Web app deployment, 2026-12-16. **Founder action, not an agent action under this record.** The record does not permit deployments (section 20). The founder signed in with `az login --tenant c1ee93a7-7bcb-4268-a528-cec5cf08b46d` and ran the deployment as human operator, from this repository at `33f29887323c80ee75d0a980d3c154ac614447c2`, after the guard accepted the what-if at that commit. The agent declined to run the deployment and ran only the read-only post-checks.
+
+| Date | Action (record item) | Command and target | Result |
+| --- | --- | --- | --- |
+| 2026-12-16 | Deployment (**founder**, section 20) | `az deployment group create -g rg-cbc-prod-canadacentral-001 -n cbc-azweb-stg-33f2988 -f infra/azure/hosting/azure-only-web.bicep` with the same web parameters as the what-if (`webImageSha256=2e3abf4fa1ae3c54e84040dde0acab0d8bdc8a4c5d81081c81d50b78f8bbd486`, `deployWeb=true`, `minReplicas=0`) | Succeeded at 2026-12-16T18:50:30Z in 29 s, mode Incremental. Six output resources: Container App `ca-cbc-azweb-cc-001`, identity `id-cbc-azweb-cc-001`, and the four role assignments from the what-if. Output `webFqdn` `ca-cbc-azweb-cc-001.jollyforest-b640f652.canadacentral.azurecontainerapps.io` |
+| 2026-12-16 | Post-check (item 4) | `az identity show -g rg-cbc-prod-canadacentral-001 -n id-cbc-azweb-cc-001` | principalId `bc547798-548a-4d83-9987-894966dedc16`, clientId `449f98e5-513d-43b2-a4d4-767f540b898c` |
+| 2026-12-16 | Post-check (item 4) | `az role assignment list --assignee-object-id bc547798-… --all` | Exactly four, all `principalType` ServicePrincipal: AcrPull on `crcbcprodcc001`, and Key Vault Secrets User on each of the three `cbc-azweb-oidc-*` secrets. Nothing else |
+| 2026-12-16 | Post-check (item 4) | `az containerapp show` and `az containerapp revision list` for `ca-cbc-azweb-cc-001` | Provisioning Succeeded, Running; environment `cae-cbc-azweb-cc-001`; ingress external, HTTPS only; image `crcbcprodcc001.azurecr.io/cbc-azure-web@sha256:2e3abf4f…d486` (the approved digest); scale min 0 / max 1; one revision `ca-cbc-azweb-cc-001--ssrnyp8`, active, Healthy, 1 replica |
+| 2026-12-16 | Post-check (item 4) | HTTPS GET `https://ca-cbc-azweb-cc-001.jollyforest-b640f652.canadacentral.azurecontainerapps.io/api/healthz` | 200, body `{"status":"ok"}` |
+| 2026-12-16 | End of session | `az logout` | Exit 0 |
+
+Not exercised: sign-in through the External ID user flow, and any database connection from the app.
+

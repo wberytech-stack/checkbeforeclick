@@ -46,3 +46,17 @@ Web app deployment, 2026-12-16. **Founder action, not an agent action under this
 
 Not exercised: sign-in through the External ID user flow, and any database connection from the app.
 
+Step 6, worker identity only (record item 3), 2026-12-16. Repository at `33f29887323c80ee75d0a980d3c154ac614447c2` (`gate-008b-azure-oidc-foundation`). Credential: the founder's `az login --tenant c1ee93a7-7bcb-4268-a528-cec5cf08b46d`, completed by the founder in the browser and ended with `az logout`. The founder reviewed the what-if and guard result and confirmed the apply before it ran (section 20A item 3).
+
+| Date | Action (record item) | Command and target | Result |
+| --- | --- | --- | --- |
+| 2026-12-16 | Target check (item 1) | `az account show` | Subscription `62396a6e-7161-417b-b731-c2a51fed34d4`, tenant `c1ee93a7-7bcb-4268-a528-cec5cf08b46d`; match the record |
+| 2026-12-16 | Digest lookup (item 1) | `az acr repository show -n crcbcprodcc001 --image cbc-azure-worker:d43dc43ade3059ebdbe27cb9b3d0de6ac450c6b8 --query digest` | `sha256:95fa7fa65baa584a4aa35139616c662960686d671e2fc1db7476d78a7c3b5427`; matches the worker image build row above |
+| 2026-12-16 | What-if (item 3) | `az deployment group what-if -g rg-cbc-prod-canadacentral-001 -f infra/azure/hosting/azure-url-worker-job.bicep` with `provisionWorkerIdentity=true`, `deployWorker` left at its default of false, `workerIdentityName=id-cbc-azworker-cc-001`, `workerJobName=caj-cbc-urlworker-cc-001`, `workerImageSha256` as above, and Key Vault secret names only | Succeeded. Exactly 1 Create: `Microsoft.ManagedIdentity/userAssignedIdentities` `id-cbc-azworker-cc-001` (canadacentral, tags `component=url-worker`, `project=checkbeforeclick`). 17 Ignore. No Modify or Delete; no job and no role assignment |
+| 2026-12-16 | Guard (item 3) | `node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker-identity --enabled true --whatif <what-if output>` | **Accepted** (exit 0): "clean-start what-if accepted for worker-identity (enabled=true). A human review is still required before any approved apply." |
+| 2026-12-16 | Apply (item 3) | `az deployment group create -g rg-cbc-prod-canadacentral-001 -n cbc-azworker-identity-33f2988 -f infra/azure/hosting/azure-url-worker-job.bicep` with the same parameters, after the founder's confirmation | Succeeded at 2026-12-16T19:46:50Z in 3 s. One output resource: `id-cbc-azworker-cc-001`. Outputs `workerJobEnabled` false, `workerJobName` empty |
+| 2026-12-16 | Post-check (item 4) | `az identity show -g rg-cbc-prod-canadacentral-001 -n id-cbc-azworker-cc-001` | principalId `5f36f71c-46de-4ed7-b512-3f745731da2c`, clientId `415e5a9c-a064-4f63-bff7-f7ff0f3324e1` |
+| 2026-12-16 | Post-check (item 4) | `az role assignment list --assignee-object-id 5f36f71c-… --all` | `[]` (none, as expected) |
+| 2026-12-16 | Post-check (item 4) | `az containerapp job list -g rg-cbc-prod-canadacentral-001` | `[]`: no `caj-cbc-urlworker-cc-001` and no other job |
+| 2026-12-16 | End of session | `az logout` | Exit 0 |
+

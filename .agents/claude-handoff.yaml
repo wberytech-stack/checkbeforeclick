@@ -36,7 +36,7 @@ validation:
     - "npm run build (docs-only change)"
     - "HTTPS GET /api/healthz on the staging web app (record item 6; waits for the founder's deployment)"
 git_status_short: ""
-git_diff_stat: "docs/gates/gate-020b-entra-signin-authorization.md | 22 +"
+git_diff_stat: "docs/gates/gate-020b-entra-signin-authorization.md | 21 +; .agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
   local_commits:
     - "9a5d1326e917d42343335772ed4d61ace618002f"

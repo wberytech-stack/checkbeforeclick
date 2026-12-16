@@ -5,7 +5,7 @@ status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator)
 gate: "020A"
 branch: "gate-020a-step5-web-whatif-log"
 base_commit: "bde0218fa71d0153af3bd2b101eec0e44fee4e05"
-head_commit: "7e670aa5d0054f6607b7bad8e1c6af551aa93697"   # the latest log commit; this handoff commit sits on top, so status stays in_progress
+head_commit: "4da37d785cf87b4e6ed9e248b399661ac3d82f2f"   # the latest log commit; this handoff commit sits on top, so status stays in_progress
 date: "2026-12-16"
 summary: >-
   Logs the step 5 web what-if session in the Gate 020A action log (AGENTS.md
@@ -21,7 +21,11 @@ summary: >-
   at 33f2988 (cbc-azweb-stg-33f2988, Succeeded; run by the founder as human
   operator, not by the agent) and the agent's read-only post-checks: identity,
   four ServicePrincipal role assignments, app on the approved digest, one healthy
-  revision, /api/healthz 200. Docs only.
+  revision, /api/healthz 200. Logs step 6 under record item 3: what-if of
+  azure-url-worker-job.bicep with provisionWorkerIdentity=true (one Create, the
+  identity id-cbc-azworker-cc-001), the worker-identity guard (accepted), the
+  founder-confirmed apply cbc-azworker-identity-33f2988 (Succeeded, run by the
+  agent), and post-checks (no role assignments, no job). Docs only.
 changed_files:
   - docs/gates/gate-020a-azure-operating-authorization.md
   - .agents/claude-handoff.yaml
@@ -39,18 +43,24 @@ commands_run:
   - "git commit -F <message file>: bdc93a2 (Key Vault metadata check)"
   - "az login (founder-completed); post-checks: az deployment group show (first returned DeploymentNotFound before the founder ran it), az identity show, az role assignment list, az containerapp show, az containerapp revision list, HTTPS GET /api/healthz (200); az logout"
   - "git commit -F <message file>: 7e670aa (deployment and post-checks)"
+  - "git switch --detach 33f2988; az login (founder-completed); az account show; az acr repository show (worker digest); az deployment group what-if (azure-url-worker-job.bicep, provisionWorkerIdentity=true): 1 Create, 17 Ignore; guard --component worker-identity: exit 0"
+  - "az deployment group create -n cbc-azworker-identity-33f2988 (after the founder's confirmation): Succeeded"
+  - "az identity show; az role assignment list (none); az containerapp job list (none); az logout"
+  - "git commit -F <message file>: 4da37d7 (step 6 log)"
   - "git diff --cached --check before each commit: exit 0"
 validation:
   build: "not run: docs-only change"
   results:
     - "PASS git diff --cached --check (exit 0)"
     - "PASS GET /api/healthz on ca-cbc-azweb-cc-001: 200 {\"status\":\"ok\"}"
+    - "PASS guard at 33f2988 --component worker-identity: clean-start what-if accepted for worker-identity (enabled=true). A human review is still required before any approved apply."
+    - "PASS worker identity post-checks: id-cbc-azworker-cc-001 exists, no role assignments, no Container Apps job"
     - "PASS guard at 33f2988 with --compiled-template: clean-start what-if accepted for web (enabled=true). A human review is still required before any approved apply."
   not_exercised:
     - "npm run build (docs-only change)"
     - "Sign-in through the External ID user flow; any database connection from the app"
 git_status_short: ""
-git_diff_stat: "docs/gates/gate-020a-azure-operating-authorization.md | 30 +; .agents/claude-handoff.yaml (this checkpoint)"
+git_diff_stat: "docs/gates/gate-020a-azure-operating-authorization.md | 44 +; .agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
   local_commits:
     - "8915f63c19d4738d4df1151cf21259cf06f1f55c"
@@ -61,8 +71,10 @@ delegated_actions:     # AGENTS.md section 6.2 - report every one
     - "1432b5117bda58ae94a59751e548bfc41fdcc28b"
     - "7e670aa5d0054f6607b7bad8e1c6af551aa93697"
     - "38d3a95eeaa50fbd81a88280fe9e213c00e5b5dc"
+    - "3d4c957c4ec00cd1561788fe7d169d908995323b"
+    - "4da37d785cf87b4e6ed9e248b399661ac3d82f2f"
   pushed_branch: "gate-020a-step5-web-whatif-log"
-  pushed_head: "7e670aa5d0054f6607b7bad8e1c6af551aa93697"
+  pushed_head: "4da37d785cf87b4e6ed9e248b399661ac3d82f2f"
   draft_pr:
     number: "70"
     url: "https://github.com/wberytech-stack/checkbeforeclick/pull/70"
@@ -77,5 +89,6 @@ could_not_do: []
 risks_or_findings:
   - "The guard at 33f2988 accepts the saved what-if only with --compiled-template. Nothing binds that template to the what-if except building both from the same commit; the operator must build it at the commit used for the what-if and any apply."
   - "The web app is live in the production resource group at minReplicas 0. The founder ran the deployment (AGENTS.md section 20); the agent declined to and ran only read-only post-checks."
+  - "The worker identity id-cbc-azworker-cc-001 now exists with no role assignments and no job. Deploying or enabling the worker job remains founder-only."
   - "This file is also changed by PR #69; whichever PR merges second will need this file's conflict resolved."
 decision_needed_from_founder: "Review and, if satisfied, merge this PR."

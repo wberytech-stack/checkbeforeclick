@@ -11,9 +11,10 @@
 //     --enabled true|false --whatif <whatif.json> [--image-digest <64 hex>] [--principal-id <guid>]
 //   --principal-id: the intended identity's principal (object) ID from authenticated evidence; required only when
 //   the what-if shows concrete principal GUIDs instead of the unresolved compiled expression.
-//   --compiled-template: the ARM JSON from `az bicep build --file infra/azure/hosting/azure-only-web.bicep` at the SAME
-//   commit as the what-if. Required for web when the what-if masks secret names (`*******`) or omits principalType,
-//   as real Azure what-if output does (Gate 020A step 5, 2026-12-16); those fields are then proven from the template.
+//   --compiled-template: the ARM JSON from `az bicep build` of the component's template (azure-only-web.bicep for web,
+//   azure-url-worker-job.bicep for worker) at the SAME commit as the what-if. Required when the what-if masks secret
+//   names (`*******`) or omits principalType, as real Azure what-if output does (Gate 020A step 5, 2026-12-16); those
+//   fields are then proven from the template.
 //   node scripts/azure-data/check-cleanstart-whatif.mjs --compiled-drift --web <web.arm.json> --worker <worker.arm.json> --network <net.arm.json>
 import { readFileSync } from "node:fs";
 import { checkSchemaEvidence, isMain } from "./check-schema-evidence.mjs";
@@ -206,13 +207,14 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
   // Gate 020A step 5: real what-if masks secret names and omits principalType. Those fields may then be proven only
-  // from the compiled web template, and only when it passes checkCompiledWebApp in full.
-  let compiledWebOk = false;
+  // from the component's compiled template, and only when it passes its compiled check in full.
+  let compiledOk = false;
   if (compiledTemplate !== undefined) {
-    need(component === "web", "--compiled-template is only defined for the web component");
-    const cp = component === "web" ? checkCompiledWebApp(compiledTemplate) : [];
+    const compiledCheck = { web: checkCompiledWebApp, worker: checkCompiledWorkerJob }[component];
+    need(Boolean(compiledCheck), "--compiled-template is only defined for the web and worker components");
+    const cp = compiledCheck ? compiledCheck(compiledTemplate) : [];
     for (const x of cp) need(false, "compiled template: " + x);
-    compiledWebOk = component === "web" && cp.length === 0;
+    compiledOk = Boolean(compiledCheck) && cp.length === 0;
   }
   // Network and identity-only stages run BEFORE publicOrigin and the OIDC values exist; they still need real subscription and tenant IDs.
   const early = component === "network" || component === "worker-identity";
@@ -306,7 +308,7 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
       need(Boolean(match), `unexpected role assignment at ${scope} (${def.split("/").pop() || "no role"}); only the exact registry and named secrets are allowed`);
       const rp = c?.after?.properties ?? {};
       if (Object.hasOwn(rp, "principalType")) need(rp.principalType === "ServicePrincipal", `role assignment at ${scope} must target the managed identity (ServicePrincipal)`);
-      else need(compiledWebOk, `role assignment at ${scope} has no principalType in the what-if; pass --compiled-template (az bicep build of azure-only-web.bicep at the same commit) to prove ServicePrincipal`);
+      else need(compiledOk, `role assignment at ${scope} has no principalType in the what-if; pass --compiled-template (az bicep build of the component's template at the same commit) to prove ServicePrincipal`);
       const why = principalBinding(c?.after?.properties?.principalId, binding);
       need(why === null, `role assignment at ${scope}: ${why}`);
       if (match) roleSeen.push(match);
@@ -316,8 +318,8 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     need(Boolean(kind), `unexpected Create: ${id}`);
     if (!kind) continue;
     seen.add(lc(id));
-    if (kind === "web") problems.push(...checkWebApp(p, ids, c.after, imageDigest, compiledWebOk));
-    if (kind === "job") { problems.push(...checkWorkerJob(p, ids, c.after, imageDigest)); need(evidenceSha !== null && c?.after?.tags?.schemaEvidenceSha256 === evidenceSha, "the job's schemaEvidenceSha256 tag must equal the SHA-256 of the validated schema evidence file"); }
+    if (kind === "web") problems.push(...checkWebApp(p, ids, c.after, imageDigest, compiledOk));
+    if (kind === "job") { problems.push(...checkWorkerJob(p, ids, c.after, imageDigest, compiledOk)); need(evidenceSha !== null && c?.after?.tags?.schemaEvidenceSha256 === evidenceSha, "the job's schemaEvidenceSha256 tag must equal the SHA-256 of the validated schema evidence file"); }
     if (component === "network") problems.push(...checkNetworkResource(kind, p, ids, c.after));
   }
   if (enabled && component === "worker-identity" && workerIdentityChange && ["NoChange", "Ignore"].includes(workerIdentityChange.changeType)) seen.add(lc(ids.workerIdentity)); // idempotent re-run
@@ -326,28 +328,30 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
   return { problems, summary: changes.map((c) => `${c?.changeType} ${c?.resourceId}`) };
 }
 
+// what-if leaves reference() to the existing registry and vault unresolved. Accept the literal value or exactly the
+// expression for the profile's own registry and vault (resource IDs compare case-insensitively, as in Azure).
+const loginServerExpr = (ids) => `reference('${ids.registry}', '2023-07-01').loginServer`;
+const serverOk = (p, ids, v) => v === `${p.existing.registryName}.azurecr.io` || lc(v) === lc(`[${loginServerExpr(ids)}]`);
+const imageOk = (p, ids, v, repo, digest) => v === `${p.existing.registryName}.azurecr.io/${repo}@sha256:${digest}` ||
+  (DIGEST.test(digest ?? "") && lc(v) === lc(`[format('{0}/${repo}@sha256:{1}', ${loginServerExpr(ids)}, '${digest}')]`));
+const kvUrlOk = (p, ids, v, secretName) => v === `https://${p.existing.keyVaultName}.vault.azure.net/secrets/${secretName}` ||
+  lc(v) === lc(`[format('{0}secrets/{1}', reference('${ids.vault}', '2023-07-01').vaultUri, '${secretName}')]`);
+const MASK_NOTE = " (masked in the what-if; pass --compiled-template to prove it from the compiled template)";
+
 function checkWebApp(p, ids, after, digest, compiledWebOk = false) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push("web app: " + msg); };
   const props = after?.properties ?? {};
   const cfg = props.configuration ?? {};
   const ua = Object.keys(after?.identity?.userAssignedIdentities ?? {});
-  // what-if leaves reference() to the existing registry and vault unresolved. Accept the literal value or exactly the
-  // expression for the profile's own registry and vault (resource IDs compare case-insensitively, as in Azure).
-  const loginServerExpr = `reference('${ids.registry}', '2023-07-01').loginServer`;
-  const serverOk = (v) => v === `${p.existing.registryName}.azurecr.io` || lc(v) === lc(`[${loginServerExpr}]`);
-  const imageOk = (v) => v === `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${digest}` ||
-    (DIGEST.test(digest ?? "") && lc(v) === lc(`[format('{0}/cbc-azure-web@sha256:{1}', ${loginServerExpr}, '${digest}')]`));
-  const kvUrlOk = (v, secretName) => v === `https://${p.existing.keyVaultName}.vault.azure.net/secrets/${secretName}` ||
-    lc(v) === lc(`[format('{0}secrets/{1}', reference('${ids.vault}', '2023-07-01').vaultUri, '${secretName}')]`);
   const masked = (v) => v === MASKED;
-  const maskNote = " (masked in the what-if; pass --compiled-template to prove it from the compiled web template)";
+  const maskNote = MASK_NOTE;
   need(after?.identity?.type === "UserAssigned" && ua.length === 1 && lc(ua[0]) === lc(ids.webIdentity), "only the new web identity may be assigned");
   need(cfg.ingress?.external === true && cfg.ingress?.allowInsecure === false && cfg.ingress?.targetPort === 3000, "ingress must be external HTTPS-only on 3000");
   need(cfg.activeRevisionsMode === "Single", "activeRevisionsMode must be Single");
   need(lc(props.managedEnvironmentId) === lc(ids.newEnvironment), "must run in the NEW private-network environment " + p.network.environmentName + ", never the existing one");
   const regs = cfg.registries ?? [];
-  need(regs.length === 1 && serverOk(regs[0].server) && lc(regs[0].identity) === lc(ids.webIdentity) && !regs[0].passwordSecretRef, "registry pull must use the web identity on the existing registry");
+  need(regs.length === 1 && serverOk(p, ids, regs[0].server) && lc(regs[0].identity) === lc(ids.webIdentity) && !regs[0].passwordSecretRef, "registry pull must use the web identity on the existing registry");
   // Secrets are checked by position, in template order; each must be a Key Vault reference to its own named secret.
   const secrets = cfg.secrets ?? [];
   need(secrets.length === WEB_SECRETS.length, "exactly three Key Vault secret references");
@@ -356,13 +360,13 @@ function checkWebApp(p, ids, after, digest, compiledWebOk = false) {
     const kvName = p.web[w.param];
     need(s.name === w.name || (masked(s.name) && compiledWebOk), `secret ${i + 1} must be ${w.name}` + (masked(s.name) && !compiledWebOk ? maskNote : ", found " + s.name));
     need(!("value" in s), "secret " + w.name + " must be a Key Vault reference, never an inline value");
-    need(kvUrlOk(s.keyVaultUrl, kvName), "secret " + w.name + " must reference its named secret " + kvName + " only");
+    need(kvUrlOk(p, ids, s.keyVaultUrl, kvName), "secret " + w.name + " must reference its named secret " + kvName + " only");
     need(lc(s.identity) === lc(ids.webIdentity), "secret " + w.name + " must resolve with the web identity");
   });
   const containers = props.template?.containers ?? [];
   need(containers.length === 1, "exactly one container");
   const c = containers[0] ?? {};
-  need(imageOk(c.image), "image must be the approved cbc-azure-web digest");
+  need(imageOk(p, ids, c.image, "cbc-azure-web", digest), "image must be the approved cbc-azure-web digest");
   const env = envMap(c);
   const expected = {
     CBC_AZURE_ONLY_MODE: "1", CBC_AZURE_PUBLIC_ORIGIN: p.web.publicOrigin, CBC_AZURE_OIDC_ISSUER: p.web.oidcIssuer,
@@ -386,7 +390,7 @@ function checkWebApp(p, ids, after, digest, compiledWebOk = false) {
   return problems;
 }
 
-function checkWorkerJob(p, ids, after, digest) {
+function checkWorkerJob(p, ids, after, digest, compiledOk = false) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push("worker job: " + msg); };
   const props = after?.properties ?? {};
@@ -397,20 +401,25 @@ function checkWorkerJob(p, ids, after, digest) {
   need(lc(props.environmentId) === lc(ids.newEnvironment), "must run in the NEW private-network environment " + p.network.environmentName + ", never the existing one");
   need(cfg.triggerType === "Schedule" && cfg.scheduleTriggerConfig?.cronExpression === p.worker.scheduleCron, "schedule must be " + p.worker.scheduleCron);
   need(cfg.scheduleTriggerConfig?.parallelism === 1 && cfg.replicaRetryLimit === 0, "single replica, no platform retries");
+  const regs = cfg.registries ?? [];
+  need(regs.length === 1 && serverOk(p, ids, regs[0].server) && lc(regs[0].identity) === lc(ids.workerIdentity) && !regs[0].passwordSecretRef, "registry pull must use the worker identity on the existing registry");
   const secrets = cfg.secrets ?? [];
-  need(secrets.length === 1 && secrets[0].name === "web-risk-key" && !("value" in secrets[0]) &&
-    secrets[0].keyVaultUrl === `https://${p.existing.keyVaultName}.vault.azure.net/secrets/${p.worker.webRiskSecretName}` &&
-    lc(secrets[0].identity) === lc(ids.workerIdentity), "exactly one Key Vault reference: the Web Risk key, via the worker identity");
+  const nameOk = secrets[0]?.name === "web-risk-key" || (secrets[0]?.name === MASKED && compiledOk);
+  need(secrets.length === 1 && nameOk && !("value" in secrets[0]) &&
+    kvUrlOk(p, ids, secrets[0].keyVaultUrl, p.worker.webRiskSecretName) &&
+    lc(secrets[0].identity) === lc(ids.workerIdentity), "exactly one Key Vault reference: the Web Risk key, via the worker identity" + (secrets[0]?.name === MASKED && !compiledOk ? MASK_NOTE : ""));
   const c = (props.template?.containers ?? [])[0] ?? {};
   need((props.template?.containers ?? []).length === 1, "exactly one container");
-  need(c.image === `${p.existing.registryName}.azurecr.io/cbc-azure-worker@sha256:${digest}`, "image must be the approved cbc-azure-worker digest");
+  need(imageOk(p, ids, c.image, "cbc-azure-worker", digest), "image must be the approved cbc-azure-worker digest");
   const env = envMap(c);
   for (const name of env.keys()) {
     need(["CBC_WORKER_DATABASE_URL", "CBC_WORKER_AZURE_CLIENT_ID", "AZURE_CLIENT_ID", "CBC_WEB_RISK_API_KEY", "CBC_WORKER_PROVIDER_DAILY_CAP", "CBC_WORKER_PROVIDER_MONTHLY_CAP"].includes(name), "unexpected environment variable " + name);
     need(!/SUPABASE|INNGEST|SERVICE_ROLE|PASSWORD/i.test(name), "legacy credential variable " + name);
   }
   need(env.get("CBC_WORKER_DATABASE_URL")?.value === `postgres://${p.database.workerRole}@${p.database.host}:5432/${p.database.name}`, "worker must connect as " + p.database.workerRole + " without a password");
-  need(env.get("CBC_WEB_RISK_API_KEY")?.secretRef === "web-risk-key" && !("value" in (env.get("CBC_WEB_RISK_API_KEY") ?? {})), "the Web Risk key must be a secret reference");
+  const keyRef = env.get("CBC_WEB_RISK_API_KEY")?.secretRef;
+  need((keyRef === "web-risk-key" || (keyRef === MASKED && compiledOk)) && !("value" in (env.get("CBC_WEB_RISK_API_KEY") ?? {})), "the Web Risk key must be a secret reference" + (keyRef === MASKED && !compiledOk ? MASK_NOTE : ""));
+  for (const [name, e] of env) if (name !== "CBC_WEB_RISK_API_KEY") need(e?.secretRef === undefined, name + " must not be secret-backed");
   need(env.get("CBC_WORKER_PROVIDER_DAILY_CAP")?.value === String(p.worker.providerDailyCap) && !env.get("CBC_WORKER_PROVIDER_DAILY_CAP")?.secretRef, "the daily provider cap must be " + p.worker.providerDailyCap);
   need(env.get("CBC_WORKER_PROVIDER_MONTHLY_CAP")?.value === String(p.worker.providerMonthlyCap) && !env.get("CBC_WORKER_PROVIDER_MONTHLY_CAP")?.secretRef, "the monthly provider cap must be " + p.worker.providerMonthlyCap);
   need(identityRef(env.get("CBC_WORKER_AZURE_CLIENT_ID")?.value, p.worker.workerIdentityName), "CBC_WORKER_AZURE_CLIENT_ID must be the worker identity");
@@ -538,6 +547,35 @@ export function checkCompiledWebApp(template) {
   return problems;
 }
 
+// Gate 020A: the worker job's compiled template proves what real what-if masks or omits: the one secret's name, the
+// Key Vault parameter it reads, that only CBC_WEB_RISK_API_KEY consumes it, and principalType on both role assignments.
+export function checkCompiledWorkerJob(template) {
+  const problems = [];
+  const resources = Array.isArray(template?.resources) ? template.resources : Object.values(template?.resources ?? {});
+  const jobs = resources.filter((r) => r?.type === "Microsoft.App/jobs");
+  if (jobs.length !== 1) return [`expected exactly one Microsoft.App/jobs resource, found ${jobs.length}`];
+  const props = jobs[0].properties ?? {};
+  const secrets = props.configuration?.secrets ?? [];
+  if (secrets.length !== 1) problems.push(`expected 1 secret, found ${secrets.length}`);
+  const s = secrets[0] ?? {};
+  if (s.name !== "web-risk-key") problems.push(`the secret is ${s.name}, expected web-risk-key`);
+  if ("value" in s) problems.push("the secret has an inline value");
+  const secretParams = [...String(s.keyVaultUrl ?? "").matchAll(/parameters\('([^']*)'\)/g)].map((m) => m[1]).filter((x) => x !== "keyVaultName");
+  if (secretParams.length !== 1 || secretParams[0] !== "webRiskSecretName") problems.push(`the secret must read only parameter webRiskSecretName, reads ${secretParams.join(",") || "none"}`);
+  if (!String(s.keyVaultUrl ?? "").includes("secrets/")) problems.push("the secret is not a Key Vault secret URL");
+  const containers = props.template?.containers ?? [];
+  if (containers.length !== 1) problems.push(`expected one container, found ${containers.length}`);
+  for (const [name, e] of envMap(containers[0])) {
+    if (name === "CBC_WEB_RISK_API_KEY") { if (e?.secretRef !== "web-risk-key" || "value" in e) problems.push("CBC_WEB_RISK_API_KEY must come from secret web-risk-key"); }
+    else if (e?.secretRef !== undefined) problems.push(`unexpected secret-backed variable ${name}`);
+  }
+  if (!envMap(containers[0]).has("CBC_WEB_RISK_API_KEY")) problems.push("CBC_WEB_RISK_API_KEY is missing");
+  const pr = checkCompiledPrincipals(template, "workerIdentityName");
+  problems.push(...pr.problems);
+  if (pr.count !== 2) problems.push(`expected 2 role assignments, found ${pr.count}`);
+  return problems;
+}
+
 // ------------------------------------------------------------------------------------------- CLI
 if (isMain(import.meta.url)) {
   const arg = (n) => { const i = process.argv.indexOf("--" + n); return i > 0 ? process.argv[i + 1] : undefined; };
@@ -546,15 +584,16 @@ if (isMain(import.meta.url)) {
     const worker = checkCompiledPrincipals(JSON.parse(readFileSync(arg("worker"), "utf8")), "workerIdentityName");
     const network = arg("network") ? checkCompiledNetwork(JSON.parse(readFileSync(arg("network"), "utf8"))) : ["--network <compiled azure-private-network.json> is required"];
     const webApp = checkCompiledWebApp(JSON.parse(readFileSync(arg("web"), "utf8")));
-    const problems = [...web.problems, ...webApp.map((x) => "web app: " + x), ...worker.problems, ...network.map((x) => "network: " + x)];
+    const workerJob = checkCompiledWorkerJob(JSON.parse(readFileSync(arg("worker"), "utf8")));
+    const problems = [...web.problems, ...webApp.map((x) => "web app: " + x), ...worker.problems, ...workerJob.map((x) => "worker job: " + x), ...network.map((x) => "network: " + x)];
     for (const x of problems) console.error("DRIFT: " + x);
     if (problems.length || web.count !== 4 || worker.count !== 2) { console.error(`expected 4 web and 2 worker role assignments, found ${web.count} and ${worker.count}`); process.exit(1); }
-    console.log(`compiled templates match the what-if guard: ${web.count} web and ${worker.count} worker role assignments bound; web secrets and their variables as expected; private network default-off, 6 resources, no firewall rule`);
+    console.log(`compiled templates match the what-if guard: ${web.count} web and ${worker.count} worker role assignments bound; web and worker secrets and their variables as expected; private network default-off, 6 resources, no firewall rule`);
     process.exit(0);
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <web.arm.json>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),

@@ -74,7 +74,8 @@ $out = node scripts/azure-data/check-schema-evidence.mjs --evidence schema-011-e
 $EV = ($out -replace '.*schemaEvidenceSha256=','').Trim()
 $J = $K.Replace(' provisionWorkerIdentity=true'," deployWorker=true allowPaidProvider=true schemaPrerequisitesVerified=true schemaEvidenceSha256=$EV")
 az deployment group what-if -g $RG -f infra/azure/hosting/azure-url-worker-job.bicep -p $J.Split(' ') --no-pretty-print -o json > whatif-worker.json
-node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker --enabled true --whatif whatif-worker.json --image-digest <64 hex> --principal-id <worker principalId> --schema-evidence schema-011-evidence.json --live-target-evidence <outside-repo>/live-target-evidence.json
+az bicep build --file infra/azure/hosting/azure-url-worker-job.bicep --outfile worker.arm.json
+node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component worker --enabled true --whatif whatif-worker.json --image-digest <64 hex> --principal-id <worker principalId> --schema-evidence schema-011-evidence.json --live-target-evidence <outside-repo>/live-target-evidence.json --compiled-template worker.arm.json
 if ($LASTEXITCODE -ne 0) { throw 'guard refused: do not apply' }
 ```
 

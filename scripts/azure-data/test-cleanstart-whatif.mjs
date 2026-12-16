@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { EXPECTED as EXP_SCHEMA } from "./check-schema-evidence.mjs";
-import { checkWhatIf, validateProfile, expectedIds, ROLE, COMPILED_PRINCIPAL, checkCompiledPrincipals, checkCompiledNetwork, checkCompiledWebApp, MASKED, parseCidr } from "./check-cleanstart-whatif.mjs";
+import { checkWhatIf, validateProfile, expectedIds, ROLE, COMPILED_PRINCIPAL, checkCompiledPrincipals, checkCompiledNetwork, checkCompiledWebApp, checkCompiledWorkerJob, MASKED, parseCidr } from "./check-cleanstart-whatif.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const read = (f) => readFileSync(path.join(ROOT, f), "utf8");
@@ -252,8 +252,10 @@ const runC = (w, compiledTemplate = compiledWeb(), digest = DIGEST) => checkWhat
   const without = run(realWhatIf());
   check("R03 the real what-if shape is refused without the compiled template", without.length === 10 && without.every((m) => /compiled-template/.test(m)), without.join("; "));
   check("R04 the synthetic resolved what-if still passes with or without the compiled template", run(webWhatIf()).length === 0 && runC(webWhatIf()).length === 0, run(webWhatIf()).concat(runC(webWhatIf())).join("; "));
-  check("R05 the compiled template is refused for the worker component",
-    checkWhatIf(p, webWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, compiledTemplate: compiledWeb(), now: EV_NOW }).problems.some((m) => m.includes("only defined for the web component")));
+  check("R05 a compiled template is refused for the network component",
+    checkWhatIf(p, { status: "Succeeded", changes: [] }, { component: "network", enabled: false, compiledTemplate: compiledWeb(), now: EV_NOW }).problems.some((m) => m.includes("only defined for the web and worker components")));
+  check("R06 the compiled web template is refused as the worker template",
+    checkWhatIf(p, workerWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, principalId: WORKER_PID, schemaEvidence: EVIDENCE, liveTarget: liveTargetFor(EVIDENCE, WORKER_PID), compiledTemplate: compiledWeb(), now: EV_NOW }).problems.some((m) => m.startsWith("compiled template:")));
 }
 const app = (w) => w.changes[5].after.properties;
 const cweb = (edit) => { const t = compiledWeb(); edit(t); return t; };
@@ -283,6 +285,61 @@ const realNegatives = [
   ["R38 compiled: the worker template given as the web template", () => runC(realWhatIf(), { $schema: "x", resources: [{ type: "Microsoft.App/jobs" }] })],
 ];
 for (const [name, fn] of realNegatives) {
+  let problems = [];
+  let threw = null;
+  try { problems = fn(); } catch (e) { threw = e; }
+  check(name + " -> refused", threw === null && problems.length > 0, threw ? "test threw: " + threw.message : "");
+}
+// ---- Gate 020A: the same real what-if shape for the worker job ---------------------------------------------------
+const realWorkerWhatIf = () => {
+  const w = workerWhatIf();
+  for (const i of [1, 2]) delete w.changes[i].after.properties.principalType;
+  const a = w.changes[3].after.properties;
+  a.configuration.registries[0].server = `[${loginExpr}]`;
+  a.configuration.secrets = [{ identity: ids.workerIdentity, keyVaultUrl: kvExpr(p.worker.webRiskSecretName), name: MASKED }];
+  const c = a.template.containers[0];
+  c.image = `[format('{0}/cbc-azure-worker@sha256:{1}', ${loginExpr}, '${DIGEST}')]`;
+  c.env.find((e) => e.name === "CBC_WEB_RISK_API_KEY").secretRef = MASKED;
+  return w;
+};
+const compiledWorker = () => ({
+  $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  resources: [
+    { type: "Microsoft.ManagedIdentity/userAssignedIdentities", name: "[parameters('workerIdentityName')]" },
+    ...[0, 1].map(() => ({ type: "Microsoft.Authorization/roleAssignments", name: "x", properties: { principalType: "ServicePrincipal", principalId: COMPILED_PRINCIPAL("workerIdentityName") } })),
+    { type: "Microsoft.App/jobs", name: "[parameters('workerJobName')]", properties: { configuration: {
+      secrets: [{ name: "web-risk-key", keyVaultUrl: "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2023-07-01').vaultUri, parameters('webRiskSecretName'))]" }] },
+      template: { containers: [{ name: "url-worker", env: [
+        { name: "CBC_WORKER_DATABASE_URL", value: "[format('postgres://cbc_worker@{0}:5432/{1}', parameters('databaseHost'), parameters('databaseName'))]" },
+        { name: "CBC_WEB_RISK_API_KEY", secretRef: "web-risk-key" },
+      ] }] } } },
+  ],
+});
+const runW = (w, compiledTemplate = compiledWorker()) => checkWhatIf(p, w, { component: "worker", enabled: true, imageDigest: DIGEST, principalId: WORKER_PID, schemaEvidence: EVIDENCE, liveTarget: liveTargetFor(EVIDENCE, WORKER_PID), compiledTemplate, now: EV_NOW }).problems;
+{
+  check("R40 committed-shape compiled worker template passes the compiled check", checkCompiledWorkerJob(compiledWorker()).length === 0, checkCompiledWorkerJob(compiledWorker()).join("; "));
+  check("R41 the real worker what-if shape is accepted with the compiled template", runW(realWorkerWhatIf()).length === 0, runW(realWorkerWhatIf()).join("; "));
+  const without = run(realWorkerWhatIf(), "worker");
+  check("R42 the real worker what-if shape is refused without the compiled template", without.length === 4 && without.every((m) => /compiled-template/.test(m)), without.join("; "));
+  check("R43 the synthetic worker what-if still passes with the compiled template", runW(workerWhatIf()).length === 0, runW(workerWhatIf()).join("; "));
+}
+const wjob = (w) => w.changes[3].after.properties;
+const cwork = (edit) => { const t = compiledWorker(); edit(t); return t; };
+const cjob = (t) => t.resources.find((r) => r.type === "Microsoft.App/jobs").properties;
+for (const [name, fn] of [
+  ["R50 worker image expression with another digest", () => runW(mutate(realWorkerWhatIf, (w) => { wjob(w).template.containers[0].image = `[format('{0}/cbc-azure-worker@sha256:{1}', ${loginExpr}, '${"b".repeat(64)}')]`; }))],
+  ["R51 worker image expression for the web repository", () => runW(mutate(realWorkerWhatIf, (w) => { wjob(w).template.containers[0].image = `[format('{0}/cbc-azure-web@sha256:{1}', ${loginExpr}, '${DIGEST}')]`; }))],
+  ["R52 worker Key Vault URL to an OIDC secret", () => runW(mutate(realWorkerWhatIf, (w) => { wjob(w).configuration.secrets[0].keyVaultUrl = kvExpr(p.web.oidcClientKeySecretName); }))],
+  ["R53 worker registry pull with the web identity", () => runW(mutate(realWorkerWhatIf, (w) => { wjob(w).configuration.registries[0].identity = ids.webIdentity; }))],
+  ["R54 worker registry expression for another registry", () => runW(mutate(realWorkerWhatIf, (w) => { wjob(w).configuration.registries[0].server = `[reference('${ids.rg}/providers/Microsoft.ContainerRegistry/registries/crother001', '2023-07-01').loginServer]`; }))],
+  ["R55 a masked secretRef on the worker database URL", () => runW(mutate(realWorkerWhatIf, (w) => { wjob(w).template.containers[0].env[0].secretRef = MASKED; }))],
+  ["R56 worker principalType present but null", () => runW(mutate(realWorkerWhatIf, (w) => { w.changes[1].after.properties.principalType = null; }))],
+  ["R57 compiled worker: the secret reads an OIDC parameter", () => runW(realWorkerWhatIf(), cwork((t) => { cjob(t).configuration.secrets[0].keyVaultUrl = cjob(t).configuration.secrets[0].keyVaultUrl.replace("webRiskSecretName", "oidcClientKeySecretName"); }))],
+  ["R58 compiled worker: the key also feeds another variable", () => runW(realWorkerWhatIf(), cwork((t) => { cjob(t).template.containers[0].env.push({ name: "CBC_WORKER_DATABASE_PASSWORD_X", secretRef: "web-risk-key" }); }))],
+  ["R59 compiled worker: principalType Group", () => runW(realWorkerWhatIf(), cwork((t) => { t.resources[1].properties.principalType = "Group"; }))],
+  ["R60 compiled worker: a role bound to the web identity", () => runW(realWorkerWhatIf(), cwork((t) => { t.resources[2].properties.principalId = COMPILED_PRINCIPAL("webIdentityName"); }))],
+  ["R61 compiled worker: secret renamed", () => runW(realWorkerWhatIf(), cwork((t) => { cjob(t).configuration.secrets[0].name = "other"; cjob(t).template.containers[0].env[1].secretRef = "other"; }))],
+]) {
   let problems = [];
   let threw = null;
   try { problems = fn(); } catch (e) { threw = e; }

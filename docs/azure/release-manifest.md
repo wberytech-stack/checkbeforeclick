@@ -8,7 +8,7 @@ merge, deployment, migration application, configuration and paid provider calls 
 | --- | --- |
 | Repository | wberytech-stack/checkbeforeclick |
 | Candidate branch / PR | `gate-008b-azure-oidc-foundation` / draft PR #59 (base `master`) |
-| Candidate code commit | `659dbbfc8327376069a4b70dd747160bab5e86a8` (hosted CI green on this exact SHA: `oidc`, `data-plane`, `compiled-iac`; any later commit on the branch is docs-only, re-confirm before approval) |
+| Candidate code commit | `b39d73d` (2026-12-16; hosted CI green on this exact SHA: azure-oidc-validate #294 `oidc` and `compiled-iac`, data-plane-validate #245 `data-plane`). Previous candidate `659dbbf`; see section 8 |
 | `master` at preparation | `c8c4d6ba95c15003b054cc6980cdb8e0694fa38c` |
 | Companion PR | draft PR #58 (`gate-008a-azure-data-plane`, head `8641e3b`); #59 carries a temporary copy of the PG pool from #58. Merge #58 first, then #59 |
 | Pre-merge gate | final-SHA CI green; Codex review of the final SHA (request comment 7264568406 pending); founder approval naming Vercel (see `release-path-exact-changes.md`) |
@@ -73,3 +73,10 @@ Changes after the first manifest, all defects or acceptance prerequisites (no fe
 * Customer wording: in-progress, delayed-queue, polling-timeout and failed/expired states state plainly that no safety assessment was completed (tests in `test-scan-ui.ts`); the 429 message notes in-progress checks count toward the limit.
 * `measure-live-performance.mjs` and `operator-checklist.md` added for live acceptance.
 Codex review of the final SHA is still requested (comment 7264568406) and unanswered.
+
+## 8. Update 2026-12-16: strict scan-status parsing (from PR #62)
+* Defect: the browser parser accepted any scan `status` whose string form was valid (`String(s.status)`), so `["complete"]` or an object with a `toString` returning `"complete"` passed validation. Defense in depth only; the server returns plain strings.
+* Change: commits `7f5e7e7` and `34493b6` from stacked draft PR #62, cherry-picked as `4808fe2` (tests) and `b39d73d` (fix) onto `8b8a756`. No other file changed.
+* Evidence: with the tests alone, `scripts/azure-auth/test-scan-ui.ts` failed (`Missing expected exception`); with the fix, 72 PASS. Hosted CI on `b39d73d`: azure-oidc-validate #294 (`oidc`, `compiled-iac`) and data-plane-validate #245 (`data-plane`) success, including TypeScript.
+* PR #62 is now contained in this branch; closing it is a founder decision.
+* The pending Codex review covered the earlier SHA; this two-commit diff is the only code change since `8b8a756`.

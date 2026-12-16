@@ -17,8 +17,11 @@ summary: >-
   and at 33f2988 with --compiled-template (accepted, exit 0). Corrects the entry
   to say the what-if omits principalType, not that it is null. Logs a
   metadata-only Key Vault secret list (three cbc-azweb-oidc-* secrets exist and are
-  enabled; no values read). No deployment.
-  Docs only.
+  enabled; no values read). Logs the founder's own deployment of azure-only-web.bicep
+  at 33f2988 (cbc-azweb-stg-33f2988, Succeeded; run by the founder as human
+  operator, not by the agent) and the agent's read-only post-checks: identity,
+  four ServicePrincipal role assignments, app on the approved digest, one healthy
+  revision, /api/healthz 200. Docs only.
 changed_files:
   - docs/gates/gate-020a-azure-operating-authorization.md
   - .agents/claude-handoff.yaml
@@ -55,6 +58,9 @@ delegated_actions:     # AGENTS.md section 6.2 - report every one
     - "5a0ffe28c3b8db610d7cb117cdf71fa6ba18c108"
     - "ee35688bb38eb99f3a727d062d8089478f938400"
     - "bdc93a246d588d0dd187dc2fe926ab87225b6d9c"
+    - "1432b5117bda58ae94a59751e548bfc41fdcc28b"
+    - "7e670aa5d0054f6607b7bad8e1c6af551aa93697"
+    - "38d3a95eeaa50fbd81a88280fe9e213c00e5b5dc"
   pushed_branch: "gate-020a-step5-web-whatif-log"
   pushed_head: "7e670aa5d0054f6607b7bad8e1c6af551aa93697"
   draft_pr:

@@ -5,7 +5,7 @@ status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator)
 gate: "020A"
 branch: "gate-020a-step5-web-whatif-log"
 base_commit: "bde0218fa71d0153af3bd2b101eec0e44fee4e05"
-head_commit: "5a0ffe28c3b8db610d7cb117cdf71fa6ba18c108"   # the latest log commit; this handoff commit sits on top, so status stays in_progress
+head_commit: "bdc93a246d588d0dd187dc2fe926ab87225b6d9c"   # the latest log commit; this handoff commit sits on top, so status stays in_progress
 date: "2026-12-16"
 summary: >-
   Logs the step 5 web what-if session in the Gate 020A action log (AGENTS.md
@@ -15,7 +15,9 @@ summary: >-
   check-cleanstart-whatif.mjs guard, which refused at 6216552. Also logs two
   offline guard reruns on the saved what-if output: at 6216552 (refused again)
   and at 33f2988 with --compiled-template (accepted, exit 0). Corrects the entry
-  to say the what-if omits principalType, not that it is null. No deployment.
+  to say the what-if omits principalType, not that it is null. Logs a
+  metadata-only Key Vault secret list (three cbc-azweb-oidc-* secrets exist and are
+  enabled; no values read). No deployment.
   Docs only.
 changed_files:
   - docs/gates/gate-020a-azure-operating-authorization.md
@@ -30,6 +32,8 @@ commands_run:
   - "git switch --detach 33f2988; az bicep build --file infra/azure/hosting/azure-only-web.bicep --outfile <scratch>/web.arm.json: exit 0"
   - "node scripts/azure-data/check-cleanstart-whatif.mjs ... --compiled-template <scratch>/web.arm.json: exit 0, accepted"
   - "git commit -F <message file>: 5a0ffe2 (reruns and principalType correction)"
+  - "az login (founder-completed); az account show; az keyvault show; az keyvault secret list (metadata only): 3 secrets enabled; az logout"
+  - "git commit -F <message file>: bdc93a2 (Key Vault metadata check)"
   - "git diff --cached --check before each commit: exit 0"
 validation:
   build: "not run: docs-only change"
@@ -39,14 +43,16 @@ validation:
   not_exercised:
     - "npm run build (docs-only change)"
 git_status_short: ""
-git_diff_stat: "docs/gates/gate-020a-azure-operating-authorization.md | 14 +; .agents/claude-handoff.yaml (this checkpoint)"
+git_diff_stat: "docs/gates/gate-020a-azure-operating-authorization.md | 17 +; .agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
   local_commits:
     - "8915f63c19d4738d4df1151cf21259cf06f1f55c"
     - "6b1df75231c2d76f3218acbb7d42102e3f33a1f6"
     - "5a0ffe28c3b8db610d7cb117cdf71fa6ba18c108"
+    - "ee35688bb38eb99f3a727d062d8089478f938400"
+    - "bdc93a246d588d0dd187dc2fe926ab87225b6d9c"
   pushed_branch: "gate-020a-step5-web-whatif-log"
-  pushed_head: "5a0ffe28c3b8db610d7cb117cdf71fa6ba18c108"
+  pushed_head: "bdc93a246d588d0dd187dc2fe926ab87225b6d9c"
   draft_pr:
     number: "70"
     url: "https://github.com/wberytech-stack/checkbeforeclick/pull/70"

@@ -17,22 +17,34 @@ $repo = (Resolve-Path (Join-Path $here '..\..')).Path
 $outFull = [IO.Path]::GetFullPath($OutFile)
 if ($outFull.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw "Refusing to write evidence inside the repository: $outFull" }
 $p = Get-Content -Raw -LiteralPath $ProfilePath | ConvertFrom-Json
-function Az([string[]]$a) { $o = & az @a --only-show-errors -o json 2>&1; if ($LASTEXITCODE -ne 0) { throw "az $($a[0..3] -join ' ') failed: $o" }; ($o -join "`n") | ConvertFrom-Json }
+# Resolve the az program itself: PowerShell function names are case-insensitive and take precedence over programs, so a
+# bare `& az` inside the Az helper below would call the helper again ("call depth overflow", Gate 020A, 2026-12-16).
+$azExe = (Get-Command az -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+function Az([string[]]$a) { $o = & $azExe @a --only-show-errors -o json 2>&1; if ($LASTEXITCODE -ne 0) { throw "az $($a[0..3] -join ' ') failed: $o" }; ($o -join "`n") | ConvertFrom-Json }
 
 $acct = Az @('account','show')
 if ($acct.id -ne $p.subscriptionId -or $acct.tenantId -ne $p.tenantId) { throw "az is signed in to a different subscription/tenant than the profile" }
 $rg = $p.resourceGroup; $srvName = $p.existing.postgresServerName
 $srv = Az @('postgres','flexible-server','show','-g',$rg,'-n',$srvName)
-$fw = @(Az @('postgres','flexible-server','firewall-rule','list','-g',$rg,'-n',$srvName))
+# Current az names the server with --server-name here; `-n` is rejected ("unrecognized arguments", Gate 020A, 2026-12-16).
+$fw = @(Az @('postgres','flexible-server','firewall-rule','list','-g',$rg,'--server-name',$srvName))
 $w = Az @('identity','show','-g',$rg,'-n',$p.worker.workerIdentityName)
 $web = Az @('identity','show','-g',$rg,'-n',$p.web.webIdentityName)
 $entra = if ($srv.authConfig.activeDirectoryAuth) { [string]$srv.authConfig.activeDirectoryAuth } else { 'Unknown' }
 
 # Entra token for the signed-in founder (an Entra admin on the server). Held in the process environment only; never written.
-$tok = (& az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv --only-show-errors)
+$tok = (& $azExe account get-access-token --resource-type oss-rdbms --query accessToken -o tsv --only-show-errors)
 if ($LASTEXITCODE -ne 0 -or -not $tok) { throw "could not obtain an Entra token for PostgreSQL" }
-$adminUser = $acct.user.name
-$env:PGPASSWORD = $tok; $env:PGSSLMODE = 'verify-full'; $env:PGOPTIONS = '-c default_transaction_read_only=on'
+# The PostgreSQL user must be the server's Entra admin principal name, which for a guest account differs from
+# `az account show` user.name (for example name_domain#EXT#@tenant.onmicrosoft.com). Select the admin whose object ID is the
+# signed-in user's; fail closed if there is not exactly one.
+$me = Az @('ad','signed-in-user','show')
+$admins = @(Az @('postgres','flexible-server','microsoft-entra-admin','list','-g',$rg,'--server-name',$srvName))
+$mine = @($admins | Where-Object { $_.objectId -and $_.objectId -eq $me.id })
+if ($mine.Count -ne 1 -or -not $mine[0].principalName) { throw "the signed-in user is not exactly one Entra admin on $srvName (found $($mine.Count)); cannot connect (fail closed)" }
+$adminUser = [string]$mine[0].principalName
+# verify-full against the operating system's trusted roots (libpq 16+), as in the runbook's sslrootcert=system.
+$env:PGPASSWORD = $tok; $env:PGSSLMODE = 'verify-full'; $env:PGSSLROOTCERT = 'system'; $env:PGOPTIONS = '-c default_transaction_read_only=on'
 try {
   $conn = @('-X','-q','-v','ON_ERROR_STOP=1','-At','-h',$p.database.host,'-U',$adminUser,'-d',$p.database.name)
   $factsLine = (& psql @conn -f (Join-Path $here 'verify-live-target.sql')) -join ''
@@ -43,7 +55,7 @@ try {
   $mapRaw = (& psql @conn -c $mapSql) -join ''
   if ($LASTEXITCODE -ne 0 -or -not $mapRaw) { throw "pgaadauth_list_principals unavailable: cannot verify worker principal mapping (fail closed)" }
   $rows = @($mapRaw | ConvertFrom-Json)
-} finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+} finally { Remove-Item Env:PGPASSWORD, Env:PGSSLMODE, Env:PGSSLROOTCERT, Env:PGOPTIONS -ErrorAction SilentlyContinue }
 function Ids([string]$role) {
   $m = @($rows | Where-Object { ($_.rolname, $_.name, $_.principalName, $_.role | Where-Object { $_ }) -contains $role })
   @($m | ForEach-Object { ($_.objectId, $_.objectid, $_.object_id, $_.principalid | Where-Object { $_ })[0] } | Where-Object { $_ })

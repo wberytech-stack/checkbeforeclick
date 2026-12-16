@@ -289,6 +289,8 @@ for (const p of [".env", ".env.*", "**/.env", "**/.env.*", ".git", "node_modules
   check(`.dockerignore: excludes ${p}`, di.includes(p));
 }
 check(".dockerignore: never re-includes .env", !di.some((l) => l.startsWith("!") && l.includes(".env")));
+check(".dockerignore: the only re-include is the worker entrypoint",
+  JSON.stringify(di.filter((l) => l.startsWith("!") && l !== "!README.md")) === JSON.stringify(["!scripts/azure-data/azure-url-worker-main.ts"]));
 
 // ---------------------------------------------------------------- app wiring
 check("next.config: output standalone", /output:\s*"standalone"/.test(read("next.config.ts")));

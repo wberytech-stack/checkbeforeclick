@@ -121,6 +121,8 @@ jobs:
         run: node scripts/azure-auth/test-azure-web-container.mjs cbc-azure-web:ci
       - name: Gate 008C real-container origin regression behind a reverse proxy (loopback, placeholder config)
         run: node scripts/azure-auth/test-standalone-origin.mjs --image cbc-azure-web:ci
+      - name: Build the Azure URL worker image (build only, never pushed)
+        run: docker build --file Dockerfile.azure-worker --tag cbc-azure-worker:ci .
 
 
   compiled-iac:

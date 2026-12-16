@@ -120,8 +120,10 @@ Build by digest with `azure-deploy.yml` (`environment=staging`, `image_flavor=az
 ```powershell
 $W = "environmentName=cae-cbc-azweb-cc-001 registryName=crcbcprodcc001 keyVaultName=$KV webIdentityName=id-cbc-azweb-cc-001 webAppName=ca-cbc-azweb-cc-001 databaseHost=$PG.postgres.database.azure.com databaseName=cbc_cleanstart publicOrigin=<origin> oidcIssuer=<issuer> oidcClientId=<client id> oidcStateActiveKid=k1 oidcStateSecretName=cbc-azweb-oidc-state-keys oidcClientKeySecretName=cbc-azweb-oidc-client-key oidcClientCertSecretName=cbc-azweb-oidc-client-cert webImageSha256=<64 hex> deployWeb=true minReplicas=0"
 az deployment group what-if -g $RG -f infra/azure/hosting/azure-only-web.bicep -p $W.Split(" ") --no-pretty-print -o json > whatif-web.json
-node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component web --enabled true --whatif whatif-web.json --image-digest <64 hex>
+az bicep build --file infra/azure/hosting/azure-only-web.bicep --outfile web.arm.json
+node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json --component web --enabled true --whatif whatif-web.json --image-digest <64 hex> --compiled-template web.arm.json
 ```
+Real what-if output leaves the registry and Key Vault addresses as `reference()` expressions, masks secret names as `*******` and omits `principalType`. The guard accepts only the exact expressions for the profile's own registry and vault, and proves the masked and missing fields from `web.arm.json`, which must be built from the same commit (`az bicep build` compiles locally and does not sign in to Azure).
 After guard and human review, `az deployment group create` with the same arguments. Check `https://<origin>/api/healthz` returns 200. The web identity now exists; read its principal ID: `az identity show -g $RG -n id-cbc-azweb-cc-001 --query principalId -o tsv`.
 
 ## 8. Clean-start database (approval: founder, `cbc_cleanstart` only; needs stage 4a done)

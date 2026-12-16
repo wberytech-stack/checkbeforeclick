@@ -69,7 +69,8 @@ Run what-if only after E1–E8 pass and the founder approves the **what-if itsel
 
 ```bash
 node scripts/azure-data/check-cleanstart-whatif.mjs --profile infra/azure/cleanstart/cutover-profile.json \
-  --component web --enabled true --whatif whatif-web.json --image-digest <approved cbc-azure-web digest>
+  --component web --enabled true --whatif whatif-web.json --image-digest <approved cbc-azure-web digest> \
+  --compiled-template web.arm.json   # az bicep build of azure-only-web.bicep at the same commit (Gate 020A step 5)
 ```
 
 The guard **accepts only**:

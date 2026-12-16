@@ -11,6 +11,9 @@
 //     --enabled true|false --whatif <whatif.json> [--image-digest <64 hex>] [--principal-id <guid>]
 //   --principal-id: the intended identity's principal (object) ID from authenticated evidence; required only when
 //   the what-if shows concrete principal GUIDs instead of the unresolved compiled expression.
+//   --compiled-template: the ARM JSON from `az bicep build --file infra/azure/hosting/azure-only-web.bicep` at the SAME
+//   commit as the what-if. Required for web when the what-if masks secret names (`*******`) or omits principalType,
+//   as real Azure what-if output does (Gate 020A step 5, 2026-12-16); those fields are then proven from the template.
 //   node scripts/azure-data/check-cleanstart-whatif.mjs --compiled-drift --web <web.arm.json> --worker <worker.arm.json> --network <net.arm.json>
 import { readFileSync } from "node:fs";
 import { checkSchemaEvidence, isMain } from "./check-schema-evidence.mjs";
@@ -30,6 +33,15 @@ const SECRETISH = [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /postgres(ql)?:\/\/[^:\
 
 const lc = (s) => String(s ?? "").toLowerCase();
 const isPlaceholder = (v) => typeof v === "string" && v.startsWith("REQUIRED:");
+// Real what-if output masks Container Apps secret names and secretRefs with exactly this string.
+export const MASKED = "*******";
+// The web app's three Key Vault secrets, in template order: Container Apps secret name, the template parameter
+// holding the Key Vault secret name, and the environment variable that consumes it.
+export const WEB_SECRETS = [
+  { name: "oidc-state-keys", param: "oidcStateSecretName", env: "CBC_AZURE_OIDC_STATE_KEYS" },
+  { name: "oidc-client-private-key", param: "oidcClientKeySecretName", env: "CBC_AZURE_OIDC_CLIENT_PRIVATE_KEY_PEM_B64" },
+  { name: "oidc-client-certificate", param: "oidcClientCertSecretName", env: "CBC_AZURE_OIDC_CLIENT_CERT_PEM_B64" },
+];
 
 // ------------------------------------------------------------------------------------------- profile
 export function validateProfile(p, { requireComplete }) {
@@ -132,6 +144,7 @@ export function expectedIds(p) {
   return {
     rg,
     registry: `${rg}/providers/Microsoft.ContainerRegistry/registries/${p.existing.registryName}`,
+    vault: kv,
     secret: (n) => `${kv}/secrets/${n}`,
     webIdentity: `${rg}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${p.web.webIdentityName}`,
     webApp: `${rg}/providers/Microsoft.App/containerApps/${p.web.webAppName}`,
@@ -189,9 +202,18 @@ export function principalBinding(value, { param, identityName, identityId, known
 // A new identity's clientId is unknown at what-if time: accept a GUID or an unresolved reference to that identity.
 const identityRef = (v, identityName) => (typeof v === "string" && (GUID.test(v) || (v.startsWith("[") && v.includes(identityName))));
 
-export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId, schemaEvidence, liveTarget, schemaMaxAgeHours = 24, now = Date.now() }) {
+export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId, schemaEvidence, liveTarget, compiledTemplate, schemaMaxAgeHours = 24, now = Date.now() }) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
+  // Gate 020A step 5: real what-if masks secret names and omits principalType. Those fields may then be proven only
+  // from the compiled web template, and only when it passes checkCompiledWebApp in full.
+  let compiledWebOk = false;
+  if (compiledTemplate !== undefined) {
+    need(component === "web", "--compiled-template is only defined for the web component");
+    const cp = component === "web" ? checkCompiledWebApp(compiledTemplate) : [];
+    for (const x of cp) need(false, "compiled template: " + x);
+    compiledWebOk = component === "web" && cp.length === 0;
+  }
   // Network and identity-only stages run BEFORE publicOrigin and the OIDC values exist; they still need real subscription and tenant IDs.
   const early = component === "network" || component === "worker-identity";
   problems.push(...validateProfile(p, { requireComplete: !early }));
@@ -282,7 +304,9 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
       const def = String(c?.after?.properties?.roleDefinitionId ?? "");
       const match = roleWant.find(([s, r]) => lc(s) === lc(scope) && lc(def) === lc(ids.roleDef(r)));
       need(Boolean(match), `unexpected role assignment at ${scope} (${def.split("/").pop() || "no role"}); only the exact registry and named secrets are allowed`);
-      need(c?.after?.properties?.principalType === "ServicePrincipal", `role assignment at ${scope} must target the managed identity (ServicePrincipal)`);
+      const rp = c?.after?.properties ?? {};
+      if (Object.hasOwn(rp, "principalType")) need(rp.principalType === "ServicePrincipal", `role assignment at ${scope} must target the managed identity (ServicePrincipal)`);
+      else need(compiledWebOk, `role assignment at ${scope} has no principalType in the what-if; pass --compiled-template (az bicep build of azure-only-web.bicep at the same commit) to prove ServicePrincipal`);
       const why = principalBinding(c?.after?.properties?.principalId, binding);
       need(why === null, `role assignment at ${scope}: ${why}`);
       if (match) roleSeen.push(match);
@@ -292,7 +316,7 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     need(Boolean(kind), `unexpected Create: ${id}`);
     if (!kind) continue;
     seen.add(lc(id));
-    if (kind === "web") problems.push(...checkWebApp(p, ids, c.after, imageDigest));
+    if (kind === "web") problems.push(...checkWebApp(p, ids, c.after, imageDigest, compiledWebOk));
     if (kind === "job") { problems.push(...checkWorkerJob(p, ids, c.after, imageDigest)); need(evidenceSha !== null && c?.after?.tags?.schemaEvidenceSha256 === evidenceSha, "the job's schemaEvidenceSha256 tag must equal the SHA-256 of the validated schema evidence file"); }
     if (component === "network") problems.push(...checkNetworkResource(kind, p, ids, c.after));
   }
@@ -302,31 +326,43 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
   return { problems, summary: changes.map((c) => `${c?.changeType} ${c?.resourceId}`) };
 }
 
-function checkWebApp(p, ids, after, digest) {
+function checkWebApp(p, ids, after, digest, compiledWebOk = false) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push("web app: " + msg); };
   const props = after?.properties ?? {};
   const cfg = props.configuration ?? {};
   const ua = Object.keys(after?.identity?.userAssignedIdentities ?? {});
+  // what-if leaves reference() to the existing registry and vault unresolved. Accept the literal value or exactly the
+  // expression for the profile's own registry and vault (resource IDs compare case-insensitively, as in Azure).
+  const loginServerExpr = `reference('${ids.registry}', '2023-07-01').loginServer`;
+  const serverOk = (v) => v === `${p.existing.registryName}.azurecr.io` || lc(v) === lc(`[${loginServerExpr}]`);
+  const imageOk = (v) => v === `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${digest}` ||
+    (DIGEST.test(digest ?? "") && lc(v) === lc(`[format('{0}/cbc-azure-web@sha256:{1}', ${loginServerExpr}, '${digest}')]`));
+  const kvUrlOk = (v, secretName) => v === `https://${p.existing.keyVaultName}.vault.azure.net/secrets/${secretName}` ||
+    lc(v) === lc(`[format('{0}secrets/{1}', reference('${ids.vault}', '2023-07-01').vaultUri, '${secretName}')]`);
+  const masked = (v) => v === MASKED;
+  const maskNote = " (masked in the what-if; pass --compiled-template to prove it from the compiled web template)";
   need(after?.identity?.type === "UserAssigned" && ua.length === 1 && lc(ua[0]) === lc(ids.webIdentity), "only the new web identity may be assigned");
   need(cfg.ingress?.external === true && cfg.ingress?.allowInsecure === false && cfg.ingress?.targetPort === 3000, "ingress must be external HTTPS-only on 3000");
   need(cfg.activeRevisionsMode === "Single", "activeRevisionsMode must be Single");
   need(lc(props.managedEnvironmentId) === lc(ids.newEnvironment), "must run in the NEW private-network environment " + p.network.environmentName + ", never the existing one");
   const regs = cfg.registries ?? [];
-  need(regs.length === 1 && regs[0].server === `${p.existing.registryName}.azurecr.io` && lc(regs[0].identity) === lc(ids.webIdentity) && !regs[0].passwordSecretRef, "registry pull must use the web identity on the existing registry");
+  need(regs.length === 1 && serverOk(regs[0].server) && lc(regs[0].identity) === lc(ids.webIdentity) && !regs[0].passwordSecretRef, "registry pull must use the web identity on the existing registry");
+  // Secrets are checked by position, in template order; each must be a Key Vault reference to its own named secret.
   const secrets = cfg.secrets ?? [];
-  const wantSecrets = { "oidc-state-keys": p.web.oidcStateSecretName, "oidc-client-private-key": p.web.oidcClientKeySecretName, "oidc-client-certificate": p.web.oidcClientCertSecretName };
-  need(secrets.length === 3, "exactly three Key Vault secret references");
-  for (const s of secrets) {
-    need(Object.hasOwn(wantSecrets, s.name), "unexpected secret " + s.name);
-    need(!("value" in s), "secret " + s.name + " must be a Key Vault reference, never an inline value");
-    need(s.keyVaultUrl === `https://${p.existing.keyVaultName}.vault.azure.net/secrets/${wantSecrets[s.name]}`, "secret " + s.name + " must reference its named secret only");
-    need(lc(s.identity) === lc(ids.webIdentity), "secret " + s.name + " must resolve with the web identity");
-  }
+  need(secrets.length === WEB_SECRETS.length, "exactly three Key Vault secret references");
+  WEB_SECRETS.forEach((w, i) => {
+    const s = secrets[i] ?? {};
+    const kvName = p.web[w.param];
+    need(s.name === w.name || (masked(s.name) && compiledWebOk), `secret ${i + 1} must be ${w.name}` + (masked(s.name) && !compiledWebOk ? maskNote : ", found " + s.name));
+    need(!("value" in s), "secret " + w.name + " must be a Key Vault reference, never an inline value");
+    need(kvUrlOk(s.keyVaultUrl, kvName), "secret " + w.name + " must reference its named secret " + kvName + " only");
+    need(lc(s.identity) === lc(ids.webIdentity), "secret " + w.name + " must resolve with the web identity");
+  });
   const containers = props.template?.containers ?? [];
   need(containers.length === 1, "exactly one container");
   const c = containers[0] ?? {};
-  need(c.image === `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${digest}`, "image must be the approved cbc-azure-web digest");
+  need(imageOk(c.image), "image must be the approved cbc-azure-web digest");
   const env = envMap(c);
   const expected = {
     CBC_AZURE_ONLY_MODE: "1", CBC_AZURE_PUBLIC_ORIGIN: p.web.publicOrigin, CBC_AZURE_OIDC_ISSUER: p.web.oidcIssuer,
@@ -334,14 +370,16 @@ function checkWebApp(p, ids, after, digest) {
     CBC_DATABASE_URL: `postgres://${p.database.webRole}@${p.database.host}:5432/${p.database.name}`, CBC_DATABASE_AUTH: "entra",
     PORT: "3000", HOSTNAME: "0.0.0.0",
   };
-  const secretEnv = { CBC_AZURE_OIDC_STATE_KEYS: "oidc-state-keys", CBC_AZURE_OIDC_CLIENT_PRIVATE_KEY_PEM_B64: "oidc-client-private-key", CBC_AZURE_OIDC_CLIENT_CERT_PEM_B64: "oidc-client-certificate" };
-  const allowed = new Set([...Object.keys(expected), ...Object.keys(secretEnv), "AZURE_CLIENT_ID"]);
+  const allowed = new Set([...Object.keys(expected), ...WEB_SECRETS.map((w) => w.env), "AZURE_CLIENT_ID"]);
   for (const name of env.keys()) {
     need(allowed.has(name), "unexpected environment variable " + name);
     need(!FORBIDDEN_ENV.test(name), "legacy or paid-provider credential variable " + name);
   }
   for (const [k, v] of Object.entries(expected)) need(env.get(k)?.value === v && !env.get(k)?.secretRef, `${k} must be ${v}`);
-  for (const [k, ref] of Object.entries(secretEnv)) need(env.get(k)?.secretRef === ref && !("value" in (env.get(k) ?? {})), `${k} must come from secret ${ref}`);
+  for (const w of WEB_SECRETS) {
+    const e = env.get(w.env) ?? {};
+    need((e.secretRef === w.name || (masked(e.secretRef) && compiledWebOk)) && !("value" in e), `${w.env} must come from secret ${w.name}` + (masked(e.secretRef) && !compiledWebOk ? maskNote : ""));
+  }
   need(identityRef(env.get("AZURE_CLIENT_ID")?.value, p.web.webIdentityName), "AZURE_CLIENT_ID must be the web identity's client ID");
   const scale = props.template?.scale ?? {};
   need(scale.minReplicas === p.web.minReplicas && scale.maxReplicas === 1, "scale must be min " + p.web.minReplicas + " / max 1");
@@ -466,6 +504,40 @@ export function checkCompiledPrincipals(template, param) {
   return { problems, count: roles.length };
 }
 
+// Gate 020A step 5: run on the compiled web ARM JSON, by CI (--compiled-drift) and by the operator (--compiled-template).
+// Proves what real what-if output masks or omits: secret names and order, the Key Vault secret parameter each one
+// reads, which environment variable consumes which secret, and principalType on all four role assignments.
+export function checkCompiledWebApp(template) {
+  const problems = [];
+  const resources = Array.isArray(template?.resources) ? template.resources : Object.values(template?.resources ?? {});
+  const apps = resources.filter((r) => r?.type === "Microsoft.App/containerApps");
+  if (apps.length !== 1) return [`expected exactly one Microsoft.App/containerApps resource, found ${apps.length}`];
+  const props = apps[0].properties ?? {};
+  const secrets = props.configuration?.secrets ?? [];
+  if (secrets.length !== WEB_SECRETS.length) problems.push(`expected ${WEB_SECRETS.length} secrets, found ${secrets.length}`);
+  WEB_SECRETS.forEach((w, i) => {
+    const s = secrets[i] ?? {};
+    if (s.name !== w.name) problems.push(`secret ${i + 1} is ${s.name}, expected ${w.name}`);
+    if ("value" in s) problems.push(`secret ${w.name} has an inline value`);
+    const params = [...String(s.keyVaultUrl ?? "").matchAll(/parameters\('([^']*)'\)/g)].map((m) => m[1]);
+    const secretParams = params.filter((x) => x !== "keyVaultName");
+    if (secretParams.length !== 1 || secretParams[0] !== w.param) problems.push(`secret ${w.name} must read only parameter ${w.param}, reads ${secretParams.join(",") || "none"}`);
+    if (!String(s.keyVaultUrl ?? "").includes("secrets/")) problems.push(`secret ${w.name} is not a Key Vault secret URL`);
+  });
+  const containers = props.template?.containers ?? [];
+  if (containers.length !== 1) problems.push(`expected one container, found ${containers.length}`);
+  const env = envMap(containers[0]);
+  for (const w of WEB_SECRETS) {
+    const e = env.get(w.env);
+    if (!e || e.secretRef !== w.name || "value" in e) problems.push(`${w.env} must come from secret ${w.name}`);
+  }
+  for (const [name, e] of env) if (e?.secretRef !== undefined && !WEB_SECRETS.some((w) => w.env === name)) problems.push(`unexpected secret-backed variable ${name}`);
+  const pr = checkCompiledPrincipals(template, "webIdentityName");
+  problems.push(...pr.problems);
+  if (pr.count !== 4) problems.push(`expected 4 role assignments, found ${pr.count}`);
+  return problems;
+}
+
 // ------------------------------------------------------------------------------------------- CLI
 if (isMain(import.meta.url)) {
   const arg = (n) => { const i = process.argv.indexOf("--" + n); return i > 0 ? process.argv[i + 1] : undefined; };
@@ -473,21 +545,23 @@ if (isMain(import.meta.url)) {
     const web = checkCompiledPrincipals(JSON.parse(readFileSync(arg("web"), "utf8")), "webIdentityName");
     const worker = checkCompiledPrincipals(JSON.parse(readFileSync(arg("worker"), "utf8")), "workerIdentityName");
     const network = arg("network") ? checkCompiledNetwork(JSON.parse(readFileSync(arg("network"), "utf8"))) : ["--network <compiled azure-private-network.json> is required"];
-    const problems = [...web.problems, ...worker.problems, ...network.map((x) => "network: " + x)];
+    const webApp = checkCompiledWebApp(JSON.parse(readFileSync(arg("web"), "utf8")));
+    const problems = [...web.problems, ...webApp.map((x) => "web app: " + x), ...worker.problems, ...network.map((x) => "network: " + x)];
     for (const x of problems) console.error("DRIFT: " + x);
     if (problems.length || web.count !== 4 || worker.count !== 2) { console.error(`expected 4 web and 2 worker role assignments, found ${web.count} and ${worker.count}`); process.exit(1); }
-    console.log(`compiled templates match the what-if guard: ${web.count} web and ${worker.count} worker role assignments bound; private network default-off, 6 resources, no firewall rule`);
+    console.log(`compiled templates match the what-if guard: ${web.count} web and ${worker.count} worker role assignments bound; web secrets and their variables as expected; private network default-off, 6 resources, no firewall rule`);
     process.exit(0);
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <web.arm.json>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),
     { component, enabled: enabledRaw === "true", imageDigest: arg("image-digest"), principalId: arg("principal-id"),
       schemaEvidence: arg("schema-evidence") ? readFileSync(arg("schema-evidence")) : undefined,
-      liveTarget: arg("live-target-evidence") ? readFileSync(arg("live-target-evidence")) : undefined, schemaMaxAgeHours: Number(arg("schema-max-age-hours") ?? 24) });
+      liveTarget: arg("live-target-evidence") ? readFileSync(arg("live-target-evidence")) : undefined,
+      compiledTemplate: arg("compiled-template") ? JSON.parse(readFileSync(arg("compiled-template"), "utf8").replace(/^\uFEFF/, "")) : undefined, schemaMaxAgeHours: Number(arg("schema-max-age-hours") ?? 24) });
   for (const s of summary) console.log("  " + s);
   if (problems.length) {
     for (const x of problems) console.error("REFUSE: " + x);

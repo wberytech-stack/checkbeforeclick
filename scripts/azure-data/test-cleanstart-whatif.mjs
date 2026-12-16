@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { EXPECTED as EXP_SCHEMA } from "./check-schema-evidence.mjs";
-import { checkWhatIf, validateProfile, expectedIds, ROLE, COMPILED_PRINCIPAL, checkCompiledPrincipals, checkCompiledNetwork, parseCidr } from "./check-cleanstart-whatif.mjs";
+import { checkWhatIf, validateProfile, expectedIds, ROLE, COMPILED_PRINCIPAL, checkCompiledPrincipals, checkCompiledNetwork, checkCompiledWebApp, MASKED, parseCidr } from "./check-cleanstart-whatif.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const read = (f) => readFileSync(path.join(ROOT, f), "utf8");
@@ -208,6 +208,85 @@ const fullId = (name) => `[reference('${ids.rg}/providers/Microsoft.ManagedIdent
   const bad = structuredClone(ok); bad.resources[1].properties.principalId = COMPILED_PRINCIPAL("workerIdentityName");
   check("W08 compiled-drift check accepts the template's own identity and refuses another", checkCompiledPrincipals(ok, "webIdentityName").problems.length === 0 &&
     checkCompiledPrincipals(bad, "webIdentityName").problems.length === 1 && checkCompiledPrincipals({ resources: [] }, "webIdentityName").problems.length === 1);
+}
+// ---- Gate 020A step 5: the shape real Azure what-if output takes (founder's PC, 2026-12-16) ---------------------------
+// reference()/format() left unresolved for the existing registry and vault, secret names and secretRefs masked as
+// "*******", and no principalType on role assignments. Masked and missing fields are proven from the compiled template.
+const loginExpr = `reference('${ids.registry}', '2023-07-01').loginServer`;
+const kvExpr = (n) => `[format('{0}secrets/{1}', reference('${ids.vault}', '2023-07-01').vaultUri, '${n}')]`;
+const realWhatIf = () => {
+  const w = webWhatIf();
+  for (let i = 1; i <= 4; i++) delete w.changes[i].after.properties.principalType;
+  const a = w.changes[5].after.properties;
+  a.configuration.registries[0].server = `[${loginExpr}]`;
+  a.configuration.secrets = [p.web.oidcStateSecretName, p.web.oidcClientKeySecretName, p.web.oidcClientCertSecretName]
+    .map((n) => ({ identity: ids.webIdentity, keyVaultUrl: kvExpr(n), name: MASKED }));
+  const c = a.template.containers[0];
+  c.image = `[format('{0}/cbc-azure-web@sha256:{1}', ${loginExpr}, '${DIGEST}')]`;
+  for (const e of c.env) if (e.secretRef) e.secretRef = MASKED;
+  c.env.find((e) => e.name === "AZURE_CLIENT_ID").value = `[reference('${ids.webIdentity}', '2023-01-31').clientId]`;
+  return w;
+};
+// Compiled web template in the form az bicep build emits (non-symbolic); CI re-checks the real output with --compiled-drift.
+const compiledWeb = () => ({
+  $schema: "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  resources: [
+    { type: "Microsoft.ManagedIdentity/userAssignedIdentities", name: "[parameters('webIdentityName')]" },
+    ...[0, 1, 2, 3].map(() => ({ type: "Microsoft.Authorization/roleAssignments", name: "x", properties: { principalType: "ServicePrincipal", principalId: COMPILED_PRINCIPAL("webIdentityName") } })),
+    { type: "Microsoft.App/containerApps", name: "[parameters('webAppName')]", properties: { configuration: {
+      secrets: [["oidc-state-keys", "oidcStateSecretName"], ["oidc-client-private-key", "oidcClientKeySecretName"], ["oidc-client-certificate", "oidcClientCertSecretName"]].map(([name, param]) => ({
+        name, keyVaultUrl: `[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2023-07-01').vaultUri, parameters('${param}'))]`,
+        identity: "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('webIdentityName'))]" })) },
+      template: { containers: [{ name: "azure-web", env: [
+        { name: "CBC_AZURE_ONLY_MODE", value: "1" },
+        { name: "CBC_AZURE_OIDC_STATE_KEYS", secretRef: "oidc-state-keys" },
+        { name: "CBC_AZURE_OIDC_CLIENT_PRIVATE_KEY_PEM_B64", secretRef: "oidc-client-private-key" },
+        { name: "CBC_AZURE_OIDC_CLIENT_CERT_PEM_B64", secretRef: "oidc-client-certificate" },
+      ] }] } } },
+  ],
+});
+const runC = (w, compiledTemplate = compiledWeb(), digest = DIGEST) => checkWhatIf(p, w, { component: "web", enabled: true, imageDigest: digest, compiledTemplate, now: EV_NOW }).problems;
+{
+  check("R01 committed-shape compiled web template passes the compiled check", checkCompiledWebApp(compiledWeb()).length === 0, checkCompiledWebApp(compiledWeb()).join("; "));
+  check("R02 the real what-if shape is accepted with the compiled template", runC(realWhatIf()).length === 0, runC(realWhatIf()).join("; "));
+  const without = run(realWhatIf());
+  check("R03 the real what-if shape is refused without the compiled template", without.length === 10 && without.every((m) => /compiled-template/.test(m)), without.join("; "));
+  check("R04 the synthetic resolved what-if still passes with or without the compiled template", run(webWhatIf()).length === 0 && runC(webWhatIf()).length === 0, run(webWhatIf()).concat(runC(webWhatIf())).join("; "));
+  check("R05 the compiled template is refused for the worker component",
+    checkWhatIf(p, webWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, compiledTemplate: compiledWeb(), now: EV_NOW }).problems.some((m) => m.includes("only defined for the web component")));
+}
+const app = (w) => w.changes[5].after.properties;
+const cweb = (edit) => { const t = compiledWeb(); edit(t); return t; };
+const capp = (t) => t.resources.find((r) => r.type === "Microsoft.App/containerApps").properties;
+const realNegatives = [
+  ["R10 registry expression for another registry", () => runC(mutate(realWhatIf, (w) => { app(w).configuration.registries[0].server = `[reference('${ids.rg}/providers/Microsoft.ContainerRegistry/registries/crother001', '2023-07-01').loginServer]`; }))],
+  ["R11 registry expression with extra text", () => runC(mutate(realWhatIf, (w) => { app(w).configuration.registries[0].server = `[concat(${loginExpr}, '.evil')]`; }))],
+  ["R12 image expression with another digest", () => runC(mutate(realWhatIf, (w) => { app(w).template.containers[0].image = `[format('{0}/cbc-azure-web@sha256:{1}', ${loginExpr}, '${"b".repeat(64)}')]`; }))],
+  ["R13 image expression for another repository", () => runC(mutate(realWhatIf, (w) => { app(w).template.containers[0].image = `[format('{0}/cbc-azure-worker@sha256:{1}', ${loginExpr}, '${DIGEST}')]`; }))],
+  ["R14 image expression on another registry", () => runC(mutate(realWhatIf, (w) => { app(w).template.containers[0].image = `[format('{0}/cbc-azure-web@sha256:{1}', reference('${ids.rg}/providers/Microsoft.ContainerRegistry/registries/crother001', '2023-07-01').loginServer, '${DIGEST}')]`; }))],
+  ["R15 Key Vault secrets swapped in position", () => runC(mutate(realWhatIf, (w) => { const s = app(w).configuration.secrets; [s[0], s[1]] = [s[1], s[0]]; }))],
+  ["R16 Key Vault URL in another vault", () => runC(mutate(realWhatIf, (w) => { app(w).configuration.secrets[2].keyVaultUrl = `[format('{0}secrets/{1}', reference('${ids.rg}/providers/Microsoft.KeyVault/vaults/kv-other-001', '2023-07-01').vaultUri, '${p.web.oidcClientCertSecretName}')]`; }))],
+  ["R17 Key Vault URL to an unrelated secret", () => runC(mutate(realWhatIf, (w) => { app(w).configuration.secrets[0].keyVaultUrl = kvExpr("cbc-web-risk-api-key"); }))],
+  ["R18 a fourth masked secret", () => runC(mutate(realWhatIf, (w) => { app(w).configuration.secrets.push({ identity: ids.webIdentity, keyVaultUrl: kvExpr(p.web.oidcStateSecretName), name: MASKED }); }))],
+  ["R19 a masked secret resolved with another identity", () => runC(mutate(realWhatIf, (w) => { app(w).configuration.secrets[1].identity = `${ids.rg}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-cbc-web-cc-001`; }))],
+  ["R20 principalType present but null", () => runC(mutate(realWhatIf, (w) => { w.changes[2].after.properties.principalType = null; }))],
+  ["R21 principalType Group with the compiled template", () => runC(mutate(realWhatIf, (w) => { w.changes[3].after.properties.principalType = "Group"; }))],
+  ["R22 a masked secretRef on a variable that should be plain", () => runC(mutate(realWhatIf, (w) => { app(w).template.containers[0].env.find((e) => e.name === "CBC_AZURE_OIDC_ISSUER").secretRef = MASKED; }))],
+  ["R30 compiled: secret-backed variables swapped", () => runC(realWhatIf(), cweb((t) => { const env = capp(t).template.containers[0].env; env[1].secretRef = "oidc-client-private-key"; env[2].secretRef = "oidc-state-keys"; }))],
+  ["R31 compiled: secret reads the wrong Key Vault parameter", () => runC(realWhatIf(), cweb((t) => { capp(t).configuration.secrets[0].keyVaultUrl = capp(t).configuration.secrets[0].keyVaultUrl.replace("oidcStateSecretName", "oidcClientKeySecretName"); }))],
+  ["R32 compiled: secret names reordered", () => runC(realWhatIf(), cweb((t) => { const s = capp(t).configuration.secrets; [s[0].name, s[2].name] = [s[2].name, s[0].name]; }))],
+  ["R33 compiled: role assignment principalType Group", () => runC(realWhatIf(), cweb((t) => { t.resources[2].properties.principalType = "Group"; }))],
+  ["R34 compiled: a role assignment bound to the worker identity", () => runC(realWhatIf(), cweb((t) => { t.resources[3].properties.principalId = COMPILED_PRINCIPAL("workerIdentityName"); }))],
+  ["R35 compiled: only three role assignments", () => runC(realWhatIf(), cweb((t) => { t.resources.splice(4, 1); }))],
+  ["R36 compiled: an extra secret-backed variable", () => runC(realWhatIf(), cweb((t) => { capp(t).template.containers[0].env.push({ name: "CBC_EXTRA", secretRef: "oidc-state-keys" }); }))],
+  ["R37 compiled: an inline secret value", () => runC(realWhatIf(), cweb((t) => { capp(t).configuration.secrets[1].value = "x"; }))],
+  ["R38 compiled: the worker template given as the web template", () => runC(realWhatIf(), { $schema: "x", resources: [{ type: "Microsoft.App/jobs" }] })],
+];
+for (const [name, fn] of realNegatives) {
+  let problems = [];
+  let threw = null;
+  try { problems = fn(); } catch (e) { threw = e; }
+  check(name + " -> refused", threw === null && problems.length > 0, threw ? "test threw: " + threw.message : "");
 }
 const principalNegatives = [
   ["N46 web role assignment to another managed identity (literal name)", () => run(mutate(webWhatIf, (w) => setPrincipal(w, lit("id-cbc-other-cc-001"))))],

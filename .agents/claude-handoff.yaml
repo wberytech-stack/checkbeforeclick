@@ -2,32 +2,53 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: ""
-branch: ""
-base_commit: ""
-head_commit: ""
-date: ""
-summary: ""
-changed_files: []
-commands_run: []
+gate: "020A"
+branch: "gate-020a-step5-web-whatif-log"
+base_commit: "bde0218fa71d0153af3bd2b101eec0e44fee4e05"
+head_commit: "8915f63c19d4738d4df1151cf21259cf06f1f55c"   # the log commit; this handoff commit sits on top, so status stays in_progress
+date: "2026-12-16"
+summary: >-
+  Logs the step 5 web what-if session in the Gate 020A action log (AGENTS.md
+  section 20A item 5), run under docs/authorizations/2026-12-16-azure-staging.md
+  after the founder's PR #67 production approval (comment 7775099650). Read-only:
+  target check, ACR digest lookup, what-if of azure-only-web.bicep, and the
+  check-cleanstart-whatif.mjs guard, which refused. No deployment create. The
+  founder deferred the guard. Docs only.
+changed_files:
+  - docs/gates/gate-020a-azure-operating-authorization.md
+  - .agents/claude-handoff.yaml
+commands_run:
+  - "git switch -c gate-020a-step5-web-whatif-log origin/master (bde0218)"
+  - "git diff --cached --check: exit 0"
+  - "git commit -F <message file>: 8915f63"
+  - "git push -u origin gate-020a-step5-web-whatif-log: new branch at 8915f63"
+  - "gh pr create --draft --base master: PR #70"
 validation:
-  build: ""
-  results: []          # full PASS/FAIL lines
-  not_exercised: []
+  build: "not run: docs-only change"
+  results:
+    - "PASS git diff --cached --check (exit 0)"
+  not_exercised:
+    - "npm run build (docs-only change)"
 git_status_short: ""
-git_diff_stat: ""
+git_diff_stat: "docs/gates/gate-020a-azure-operating-authorization.md | 12 +; .agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: []    # SHAs
-  pushed_branch: ""    # the gate branch only; never master
-  pushed_head: ""
+  local_commits:
+    - "8915f63c19d4738d4df1151cf21259cf06f1f55c"
+  pushed_branch: "gate-020a-step5-web-whatif-log"
+  pushed_head: "8915f63c19d4738d4df1151cf21259cf06f1f55c"
   draft_pr:
-    number: ""
-    url: ""
+    number: "70"
+    url: "https://github.com/wberytech-stack/checkbeforeclick/pull/70"
     is_draft: true     # must stay true; ready-for-review is founder-only
-founder_only_actions_requested: []   # AGENTS.md section 6.3 - asked, not taken
+founder_only_actions_requested:
+  - "Merge this PR (a merge into master is still a Vercel production deploy, AGENTS.md section 20)"
 review_changes: []        # AGENTS.md section 6.4 - each: { id: "", status: addressed | deferred, commit: "", note: "" }
-deferred_review_items: [] # out of scope, founder-only, or ambiguous - not implemented
-state_yaml_discrepancies: []   # conflicts with repository evidence (AGENTS.md section 1)
+deferred_review_items:
+  - "Guard/what-if mismatch for --component web (16 REFUSE lines): deferred by the founder on 2026-12-16; not addressed here"
+state_yaml_discrepancies:   # conflicts with repository evidence (AGENTS.md section 1)
+  - "state.yaml has no entry for Gates 020A or 020B or the authorization records in docs/authorizations/ (verified 2026-12-16). Not corrected here."
 could_not_do: []
-risks_or_findings: []
-decision_needed_from_founder: ""
+risks_or_findings:
+  - "Step 5 has not passed: the web what-if guard refused. Do not deploy the web app on this what-if."
+  - "This file is also changed by PR #69; whichever PR merges second will need this file's conflict resolved."
+decision_needed_from_founder: "Review and, if satisfied, merge this PR; decide later how to handle the web guard mismatch."

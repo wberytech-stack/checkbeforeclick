@@ -71,9 +71,9 @@
   "web": {
     "webIdentityName": "id-cbc-azweb-cc-001",
     "webAppName": "ca-cbc-azweb-cc-001",
-    "publicOrigin": "REQUIRED:https://ca-cbc-azweb-cc-001.<default domain of the NEW environment, known only after the network stage> (no path)",
-    "oidcIssuer": "REQUIRED:Entra External ID issuer, https://<tenant>.ciamlogin.com/<tenant-id>/v2.0",
-    "oidcClientId": "REQUIRED:Entra app registration (client) ID",
+    "publicOrigin": "https://ca-cbc-azweb-cc-001.jollyforest-b640f652.canadacentral.azurecontainerapps.io",
+    "oidcIssuer": "https://af19f0c2-1c22-44d5-8b17-4b5f6af16b05.ciamlogin.com/af19f0c2-1c22-44d5-8b17-4b5f6af16b05/v2.0",
+    "oidcClientId": "a92a9678-07a2-427e-8c42-21c1b82445cc",
     "oidcStateActiveKid": "k1",
     "oidcStateSecretName": "cbc-azweb-oidc-state-keys",
     "oidcClientKeySecretName": "cbc-azweb-oidc-client-key",

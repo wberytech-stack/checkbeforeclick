@@ -20,9 +20,17 @@ const clone = (x) => structuredClone(x);
 const repoProfile = JSON.parse(read("infra/azure/cleanstart/cutover-profile.json"));
 check("P01 committed profile is structurally valid (placeholders allowed)", validateProfile(repoProfile, { requireComplete: false }).length === 0,
   validateProfile(repoProfile, { requireComplete: false }).join("; "));
-const incomplete = validateProfile(repoProfile, { requireComplete: true });
-check("P02 committed profile is refused for real evidence while REQUIRED placeholders remain",
-  incomplete.some((m) => m.includes("REQUIRED placeholders")) && ["web.publicOrigin", "web.oidcIssuer", "web.oidcClientId"].every((k) => incomplete.join(" ").includes(k)) && !incomplete.join(" ").includes("subscriptionId") && !incomplete.join(" ").includes("tenantId"));
+// 2026-12-16: the founder's evidence filled publicOrigin and the OIDC values, so the committed
+// profile must now be complete. The placeholder refusal is still proven on a copy with them reverted.
+check("P02a committed profile is complete for real evidence", validateProfile(repoProfile, { requireComplete: true }).length === 0,
+  validateProfile(repoProfile, { requireComplete: true }).join("; "));
+const placeholderProfile = JSON.parse(JSON.stringify(repoProfile));
+for (const k of ["publicOrigin", "oidcIssuer", "oidcClientId"]) placeholderProfile.web[k] = "REQUIRED:" + k;
+{
+  const incomplete = validateProfile(placeholderProfile, { requireComplete: true });
+  check("P02 a profile is refused for real evidence while REQUIRED placeholders remain",
+    incomplete.some((m) => m.includes("REQUIRED placeholders")) && ["web.publicOrigin", "web.oidcIssuer", "web.oidcClientId"].every((k) => incomplete.join(" ").includes(k)) && !incomplete.join(" ").includes("subscriptionId") && !incomplete.join(" ").includes("tenantId"));
+}
 {
   const coll = read("scripts/azure-data/check-deployment-name-collisions.mjs");
   const listed = [...coll.matchAll(/\['(Microsoft\.[^']+)','([^']+)'\]/g)].map((m) => (m[1] + "/" + m[2]).toLowerCase()).sort();
@@ -230,7 +238,7 @@ for (const [name, fn] of principalNegatives) {
 
 // ---------------------------------------------------------------- negatives (each must be refused)
 const negatives = [
-  ["N01 placeholder profile", () => checkWhatIf(repoProfile, webWhatIf(), { component: "web", enabled: true, imageDigest: DIGEST }).problems],
+  ["N01 placeholder profile", () => checkWhatIf(placeholderProfile, webWhatIf(), { component: "web", enabled: true, imageDigest: DIGEST }).problems.filter((m) => m.includes("REQUIRED placeholders"))],
   ["N02 what-if status Failed", () => run(mutate(webWhatIf, (w) => { w.status = "Failed"; }))],
   ["N03 potential changes it could not evaluate", () => run(mutate(webWhatIf, (w) => { w.potentialChanges = [{ resourceId: ids.webApp }]; }))],
   ["N04 warning diagnostic", () => run(mutate(webWhatIf, (w) => { w.diagnostics.push({ level: "Warning", code: "X" }); }))],

@@ -14,7 +14,8 @@ summary: >-
   criteria, three blocking code gaps G1-G3, preparation, founder-run cutover
   steps, post-checks, rollback), a draft authorization record
   docs/authorizations/2026-12-17-azure-cutover.md to replace record 1 (two
-  FOUNDER TO SET placeholders that must be filled before merge), and the gate
+  placeholders, which the founder then set on 2026-12-17: expiry 2027-01-15 and
+  CA$110 a month of new spend above the ~CA$88 baseline), and the gate
   document. The previous checkpoint (Gate 020A) is on master in
   docs/gates/gate-020a-azure-operating-authorization.md and in git history.
 changed_files:
@@ -52,7 +53,6 @@ delegated_actions:     # AGENTS.md section 6.2 - report every one
     url: "https://github.com/wberytech-stack/checkbeforeclick/pull/71"
     is_draft: true     # must stay true; ready-for-review is founder-only
 founder_only_actions_requested:
-  - "Fill the two FOUNDER TO SET placeholders (expiry, maximum new monthly spend) in docs/authorizations/2026-12-17-azure-cutover.md before merging"
   - "Merge this PR; the merge approval must state that the record includes the production resource group (section 20A item 7) and acknowledge Vercel (section 20)"
 review_changes: []        # AGENTS.md section 6.4 - each: { id: "", status: addressed | deferred, commit: "", note: "" }
 deferred_review_items: [] # out of scope, founder-only, or ambiguous - not implemented
@@ -64,4 +64,4 @@ risks_or_findings:
   - "S9 is blocked by code gaps G1 (guard accepts only Create, minReplicas 0, the pinned origin), G2 (no customDomains in azure-only-web.bicep) and G3 (images from unmerged PR #59)."
   - "Apex-domain managed certificates are understood to need HTTP validation, which gives a short HTTPS gap; marked in the runbook to verify against current Azure documentation."
   - "docs/azure/FOUNDATION.md still says Supabase users will be relinked, contrary to the Gate 008B decision; the runbook makes correcting it an entry criterion."
-decision_needed_from_founder: "Review the runbook and draft record, fill the two placeholders, and decide whether to merge."
+decision_needed_from_founder: "Merge this PR (founder approval given 2026-12-17, naming the production resource group and Vercel); the founder runs gh pr ready and gh pr merge."

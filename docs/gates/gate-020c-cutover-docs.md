@@ -16,7 +16,7 @@
 
 No code, workflow, dependency, infrastructure, database or `.agents/state.yaml` change.
 
-**Effect of merging.** Docs only. Vercel production follows the `vercel-production` branch (founder-confirmed 2026-12-17; the merges of PRs #69 and #70 created only Preview deployments, and the latest Production deployment is still `c8c4d6b` from 2026-10-29), so a merge is expected to create a Preview deployment only. Merging the record makes it effective (AGENTS.md section 20A item 1), so **the two placeholders in it must be filled before merge**.
+**Effect of merging.** Docs only. Vercel production follows the `vercel-production` branch (founder-confirmed 2026-12-17; the merges of PRs #69 and #70 created only Preview deployments, and the latest Production deployment is still `c8c4d6b` from 2026-10-29), so a merge is expected to create a Preview deployment only. Merging the record makes it effective (AGENTS.md section 20A item 1).
 
 ## Founder decisions recorded in this gate
 
@@ -25,7 +25,8 @@ No code, workflow, dependency, infrastructure, database or `.agents/state.yaml` 
 | 1 | Gate number 020C | Continues the 020 series of Azure operating authorizations |
 | 2 | `.agents/state.yaml` reconciliation is a separate small gate | Not changed here |
 | 3 | Entra stays out of the record | The redirect URI change is a founder step in the runbook, in the External ID tenant, outside any record |
-| 4 | Spend cap and expiry are placeholders | Marked `FOUNDER TO SET` in the record; the founder fills them before merging |
+| 4 | Spend cap and expiry set by the founder, 2026-12-17: "Expiry: 2027-01-15. Monthly spend cap: CA$110", confirmed as "new spend above the ~CA$88 baseline" | Written into the record before merge. The cost estimates the founder reviewed (unverified; replaced by the S8 measured figure): with `minReplicas` 0, about CA$11-55 of new spend a month; with `minReplicas` 1, about CA$46-105 |
+| 5 | The worker uses the Google Web Risk Lookup API | Confirmed from `src/server/workers/azureWebRiskLookup.ts` at `d43dc43`: `GET https://webrisk.googleapis.com/v1/uris:search`, one call per scan; per-call price unverified |
 
 ## Design notes
 

@@ -2,7 +2,7 @@
 
 This record takes effect only when the founder merges the pull request that adds it. An agent never edits it once merged (section 20A item 5).
 
-**Before merging, the founder replaces both `FOUNDER TO SET` placeholders below.** A record with a placeholder is incomplete under section 20A item 1, and an agent treats it as not in effect.
+The expiry and the spend cap below were set by the founder on 2026-12-17.
 
 `infra/azure/cleanstart/cutover-profile.json` and `scripts/azure-data/`, named below, exist only on `gate-008b-azure-oidc-foundation` (PR #59) until that PR merges. Until then, they mean the versions on that branch.
 
@@ -13,9 +13,9 @@ It replaces `docs/authorizations/2026-12-16-azure-staging.md` (record 1) from th
 | Subscription | `62396a6e-7161-417b-b731-c2a51fed34d4` |
 | Tenant | `c1ee93a7-7bcb-4268-a528-cec5cf08b46d` |
 | Resource group | `rg-cbc-prod-canadacentral-001`. **This resource group is production** (section 20A item 7). It holds the production PostgreSQL server, the legacy staging app, and the web app and worker job intended for `checkbeforeclick.com`. The founder's merge approval for this record must state that it includes production |
-| Valid from / expires | The date the founder merges this record / **FOUNDER TO SET** (at most 30 days after that date, end of day, America/Toronto) |
+| Valid from / expires | The date the founder merges this record / **2027-01-15** (end of day, America/Toronto; within the 30-day limit of section 20A item 1 for any merge on or after 2026-12-16) |
 | Credential and operator | The founder's own Azure CLI sign-in on the founder's PC, started by the founder and ended with `az logout` when each session's work ends. Never printed, copied or stored by the agent. This sign-in holds the founder's Owner role, broader than least privilege; the action list below is the limit. Human operator: the founder |
-| Maximum new monthly spend | **FOUNDER TO SET** (CA$ per month above the baseline in record 1). It must cover the running worker's paid Google Web Risk calls, which are capped by the job at 96 a day and 2,000 a month (founder decision 2026-12-17, Gate 020A log), and any `minReplicas` 1 cost if chosen at cutover |
+| Maximum new monthly spend | **CA$110 per month** above the recorded baseline of about CA$88 (record 1). It covers the running worker's paid Google Web Risk calls, which are capped by the job at 96 a day and 2,000 a month (founder decision 2026-12-17, Gate 020A log), and any `minReplicas` 1 cost if chosen at cutover |
 
 ## Permitted actions (enumerated; nothing else)
 

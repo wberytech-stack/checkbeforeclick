@@ -5,8 +5,8 @@ status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator)
 gate: "020A"
 branch: "gate-020a-step5-web-whatif-log"
 base_commit: "bde0218fa71d0153af3bd2b101eec0e44fee4e05"
-head_commit: "4da37d785cf87b4e6ed9e248b399661ac3d82f2f"   # the latest log commit; this handoff commit sits on top, so status stays in_progress
-date: "2026-12-16"
+head_commit: "6f713572c268c6c734d5675166acecfd8d260e8c"   # the latest log commit; this handoff commit sits on top, so status stays in_progress
+date: "2026-12-17"
 summary: >-
   Logs the step 5 web what-if session in the Gate 020A action log (AGENTS.md
   section 20A item 5), run under docs/authorizations/2026-12-16-azure-staging.md
@@ -25,7 +25,14 @@ summary: >-
   azure-url-worker-job.bicep with provisionWorkerIdentity=true (one Create, the
   identity id-cbc-azworker-cc-001), the worker-identity guard (accepted), the
   founder-confirmed apply cbc-azworker-identity-33f2988 (Succeeded, run by the
-  agent), and post-checks (no role assignments, no job). Docs only.
+  agent), and post-checks (no role assignments, no job). Logs steps 7-9: read-only
+  target checks; the founder-run firewall change, database stage 8, role and
+  public-schema fixes, migrations 001-011, issuer row and evidence capture; three
+  verify-live-target.ps1 fixes on PR #59; both evidence checks (accepted); the
+  founder's browser test; the worker what-if and guard (accepted); the founder-run
+  worker job deployment cbc-azworker-job-1850627 (Succeeded); and read-only
+  post-checks (job, two role assignments, executions, worker batch log lines).
+  Docs only.
 changed_files:
   - docs/gates/gate-020a-azure-operating-authorization.md
   - .agents/claude-handoff.yaml
@@ -47,6 +54,14 @@ commands_run:
   - "az deployment group create -n cbc-azworker-identity-33f2988 (after the founder's confirmation): Succeeded"
   - "az identity show; az role assignment list (none); az containerapp job list (none); az logout"
   - "git commit -F <message file>: 4da37d7 (step 6 log)"
+  - "PR #59 worktree at 2bb9601: npm ci --ignore-scripts (exit 0); psql --version 16.14; pwsh 7.7.1; az bicep version 0.48.1"
+  - "az login (founder-completed); az account set; firewall-rule list --server-name; az identity show x2; az acr repository show (worker digest); az containerapp job list/show (none)"
+  - "PR #59 branch gate-008b-azure-oidc-foundation: commits ed5f721, 4aa49bc, 1850627 to scripts/azure-data/verify-live-target.ps1, each pushed after parse, offline tests (40/40, 236/236) and git diff --check"
+  - "node scripts/azure-data/check-schema-evidence.mjs: exit 0; node scripts/azure-data/check-live-target-evidence.mjs: exit 0; az logout"
+  - "Invoke-WebRequest (no redirects) GET /register 404, /azure/welcome 200, /auth/azure/start 303"
+  - "az login (founder-completed); az deployment group what-if (azure-url-worker-job.bicep, deployWorker=true): 3 Create, 1 NoChange, 17 Ignore; az bicep build; guard --component worker: exit 0"
+  - "Post-checks after the founder's deployment: az containerapp job show; az role assignment list (2); az containerapp job execution list; az rest POST Log Analytics query (worker batch lines only); az logout"
+  - "git commit -F <message file>: 6f71357 (steps 7-9 log)"
   - "git diff --cached --check before each commit: exit 0"
 validation:
   build: "not run: docs-only change"
@@ -55,12 +70,18 @@ validation:
     - "PASS GET /api/healthz on ca-cbc-azweb-cc-001: 200 {\"status\":\"ok\"}"
     - "PASS guard at 33f2988 --component worker-identity: clean-start what-if accepted for worker-identity (enabled=true). A human review is still required before any approved apply."
     - "PASS worker identity post-checks: id-cbc-azworker-cc-001 exists, no role assignments, no Container Apps job"
+    - "PASS check-schema-evidence.mjs: schema evidence accepted. schemaEvidenceSha256=8c4df78047e4880a084841357c36e4f1fe8c22f2bc93cf85a4c84073e229ff16"
+    - "PASS check-live-target-evidence.mjs: live-target evidence accepted. liveTargetEvidenceSha256=b1303d12d3bf2e3c6745c5305635f1f94d2750954c64992e020e0d82a7447d78"
+    - "PASS guard at 1850627 --component worker --enabled true: clean-start what-if accepted for worker (enabled=true). A human review is still required before any approved apply."
+    - "PASS worker post-checks: job on digest 95fa7fa6…5427, schedule */5, two ServicePrincipal role assignments, executions Succeeded, log lines claimed 1 completed 1 failed 0"
+    - "PASS founder browser test: __Host-cbc-session cookie; pending scan never shown as safe; cookie cleared on sign out; histories isolated between accounts A and B; all scans reached a final result after the worker ran"
     - "PASS guard at 33f2988 with --compiled-template: clean-start what-if accepted for web (enabled=true). A human review is still required before any approved apply."
   not_exercised:
     - "npm run build (docs-only change)"
-    - "Sign-in through the External ID user flow; any database connection from the app"
+    - "The 'Still waiting in the queue' wording after 90 s on an open scan page (not confirmed by the founder)"
+    - "The 11-submission rate-limit test (optional; not run)"
 git_status_short: ""
-git_diff_stat: "docs/gates/gate-020a-azure-operating-authorization.md | 44 +; .agents/claude-handoff.yaml (this checkpoint)"
+git_diff_stat: "docs/gates/gate-020a-azure-operating-authorization.md | 39 +; .agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
   local_commits:
     - "8915f63c19d4738d4df1151cf21259cf06f1f55c"
@@ -73,8 +94,14 @@ delegated_actions:     # AGENTS.md section 6.2 - report every one
     - "38d3a95eeaa50fbd81a88280fe9e213c00e5b5dc"
     - "3d4c957c4ec00cd1561788fe7d169d908995323b"
     - "4da37d785cf87b4e6ed9e248b399661ac3d82f2f"
+    - "39c35a8340a7580c0a3bbbedd3ae1cf2b993db7e"
+    - "6f713572c268c6c734d5675166acecfd8d260e8c"
+  pr59_commits_founder_approved:   # on gate-008b-azure-oidc-foundation, approved by the founder in this session
+    - "ed5f721c5b1e0339d17a84860cacf776d90a8c99"
+    - "4aa49bc33a43299bf216a1fdcb42be40251fa291"
+    - "18506273cdc8fbc41048319a7293a0cb077c618c"
   pushed_branch: "gate-020a-step5-web-whatif-log"
-  pushed_head: "4da37d785cf87b4e6ed9e248b399661ac3d82f2f"
+  pushed_head: "6f713572c268c6c734d5675166acecfd8d260e8c"
   draft_pr:
     number: "70"
     url: "https://github.com/wberytech-stack/checkbeforeclick/pull/70"
@@ -89,6 +116,11 @@ could_not_do: []
 risks_or_findings:
   - "The guard at 33f2988 accepts the saved what-if only with --compiled-template. Nothing binds that template to the what-if except building both from the same commit; the operator must build it at the commit used for the what-if and any apply."
   - "The web app is live in the production resource group at minReplicas 0. The founder ran the deployment (AGENTS.md section 20); the agent declined to and ran only read-only post-checks."
-  - "The worker identity id-cbc-azworker-cc-001 now exists with no role assignments and no job. Deploying or enabling the worker job remains founder-only."
+  - "The worker job caj-cbc-urlworker-cc-001 is live, every 5 minutes, making paid Web Risk calls (caps 96/day, 2,000/month). The founder deployed it; the staging record lists paid calls as none, so this is the founder's own decision outside the record."
+  - "Live-target evidence: appConnectProd and workerConnectProd are true (default CONNECT on cbc_prod); no create rights there. Revoking is founder-only."
+  - "Sign out does not end the External ID session; product decision pending."
+  - "Worker throughput is one scan per 5-minute run (batch size 1)."
+  - "Runbook stage 8 needs the Windows deviations logged in the gate document, and its role ALTER fails as the Azure Entra admin; the raw error was not provided to the agent."
+  - "The /auth/azure/start read-only check probably created one unused, expiring sign-in state row in cbc_cleanstart."
   - "This file is also changed by PR #69; whichever PR merges second will need this file's conflict resolved."
 decision_needed_from_founder: "Review and, if satisfied, merge this PR."

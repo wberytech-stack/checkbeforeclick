@@ -2,32 +2,58 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: ""
-branch: ""
-base_commit: ""
-head_commit: ""
-date: ""
-summary: ""
-changed_files: []
-commands_run: []
+gate: "020B"
+branch: "gate-020b-entra-signin-action-log"
+base_commit: "bde0218fa71d0153af3bd2b101eec0e44fee4e05"
+head_commit: "9a5d1326e917d42343335772ed4d61ace618002f"
+date: "2026-12-16"
+summary: >-
+  Fills the Gate 020B action log (AGENTS.md section 20A item 5) for the actions
+  taken under docs/authorizations/2026-12-16-entra-signin-app.md in External ID
+  tenant af19f0c2-1c22-44d5-8b17-4b5f6af16b05: app cbc-azweb-staging (client ID
+  a92a9678-07a2-427e-8c42-21c1b82445cc) and its service principal, four Graph
+  delegated scopes with admin consent, user flow cbc-azweb-staging-signup-signin,
+  public certificate (thumbprint EE7E91684BF52B42071ACFA5224DE8DBE7A74E2A, expires
+  2027-12-16T13:15:51Z), and read-only post-checks. Docs only; no secret values.
+  Status stays in_progress because this handoff commit sits on top of
+  head_commit, so the branch head on origin is this commit, not head_commit.
+changed_files:
+  - docs/gates/gate-020b-entra-signin-authorization.md
+  - .agents/claude-handoff.yaml
+commands_run:
+  - "git fetch origin; git switch -c gate-020b-entra-signin-action-log origin/master"
+  - "git commit (message passed as an argument): failed; PowerShell treated the message as a pathspec, so nothing was committed"
+  - "git push -u origin gate-020b-entra-signin-action-log: pushed the branch at bde0218, with no new commits"
+  - "git commit -F <message file>: 9a5d132"
+  - "git push origin gate-020b-entra-signin-action-log: bde0218..9a5d132"
+  - "gh pr create --draft --base master: PR #69"
+  - "git diff --check origin/master..HEAD: exit 0"
 validation:
-  build: ""
-  results: []          # full PASS/FAIL lines
-  not_exercised: []
+  build: "not run: docs-only change"
+  results:
+    - "PASS git diff --check origin/master..HEAD (exit 0)"
+  not_exercised:
+    - "npm run build (docs-only change)"
+    - "HTTPS GET /api/healthz on the staging web app (record item 6; waits for the founder's deployment)"
 git_status_short: ""
-git_diff_stat: ""
+git_diff_stat: "docs/gates/gate-020b-entra-signin-authorization.md | 21 +; .agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: []    # SHAs
-  pushed_branch: ""    # the gate branch only; never master
-  pushed_head: ""
+  local_commits:
+    - "9a5d1326e917d42343335772ed4d61ace618002f"
+  pushed_branch: "gate-020b-entra-signin-action-log"
+  pushed_head: "9a5d1326e917d42343335772ed4d61ace618002f"
   draft_pr:
-    number: ""
-    url: ""
+    number: "69"
+    url: "https://github.com/wberytech-stack/checkbeforeclick/pull/69"
     is_draft: true     # must stay true; ready-for-review is founder-only
-founder_only_actions_requested: []   # AGENTS.md section 6.3 - asked, not taken
+founder_only_actions_requested:
+  - "Merge PR #69 (a merge into master is still a Vercel production deploy, AGENTS.md section 20)"
 review_changes: []        # AGENTS.md section 6.4 - each: { id: "", status: addressed | deferred, commit: "", note: "" }
 deferred_review_items: [] # out of scope, founder-only, or ambiguous - not implemented
-state_yaml_discrepancies: []   # conflicts with repository evidence (AGENTS.md section 1)
+state_yaml_discrepancies:   # conflicts with repository evidence (AGENTS.md section 1)
+  - "state.yaml has no entry for Gates 020A or 020B, the authorization records in docs/authorizations/, or the staging Entra app; repository evidence: docs/gates/gate-020a-azure-operating-authorization.md, docs/gates/gate-020b-entra-signin-authorization.md (verified 2026-12-16). Not corrected here."
 could_not_do: []
-risks_or_findings: []
-decision_needed_from_founder: ""
+risks_or_findings:
+  - "The PR #68 comment that names the tenant (issue comment 7772568471, 2026-12-16T13:36:59Z) was posted after PR #68 was merged (10:41:10Z). The founder decided to proceed; the log records the timing."
+  - "The issuer host is the tenant ID (af19f0c2-....ciamlogin.com), not checkbeforeclick.ciamlogin.com; the web app's issuer check must use the exact discovery value."
+decision_needed_from_founder: "Review and, if satisfied, merge PR #69; say whether state.yaml should be brought up to date for Gates 020A and 020B in a separate change."

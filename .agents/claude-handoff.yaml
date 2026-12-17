@@ -28,7 +28,8 @@ commands_run:
   - "git cat-file -e for every cited path on origin/master and origin/gate-008b-azure-oidc-foundation"
   - "Select-String secret-like pattern scan of the three documents: no matches"
   - "git diff --cached --check: exit 0"
-  - "git commit -F <message file>: db5bf0b (documents)"
+  - "git commit -F <message file>: db5bf0b (documents); 69cc91a (handoff)"
+  - "git push -u origin gate-020c-cutover-docs (new branch); gh pr create --draft --base master: PR #71"
 validation:
   build: "not run: docs-only change"
   results:
@@ -43,11 +44,12 @@ git_diff_stat: "docs/authorizations/2026-12-17-azure-cutover.md | 45 +; docs/azu
 delegated_actions:     # AGENTS.md section 6.2 - report every one
   local_commits:
     - "db5bf0bc6f9fc008a389bd7d0741b12e207fe97b"
+    - "69cc91a"
   pushed_branch: "gate-020c-cutover-docs"
-  pushed_head: ""
+  pushed_head: "69cc91a"   # pushed 2026-12-17; this handoff update follows it
   draft_pr:
-    number: ""
-    url: ""
+    number: "71"
+    url: "https://github.com/wberytech-stack/checkbeforeclick/pull/71"
     is_draft: true     # must stay true; ready-for-review is founder-only
 founder_only_actions_requested:
   - "Fill the two FOUNDER TO SET placeholders (expiry, maximum new monthly spend) in docs/authorizations/2026-12-17-azure-cutover.md before merging"

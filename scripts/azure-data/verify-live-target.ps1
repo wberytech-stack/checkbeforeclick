@@ -54,9 +54,12 @@ try {
   $factsLine = (& psql @conn -f (Join-Path $here 'verify-live-target.sql')) -join ''
   if ($LASTEXITCODE -ne 0) { throw "verify-live-target.sql failed" }
   $facts = $factsLine | ConvertFrom-Json
-  # Unverified API surface: pgaadauth_list_principals. Any failure or ambiguity aborts without writing evidence.
+  # pgaadauth_list_principals(isadminvalue boolean) exists only in the server's `postgres` database (Azure installs the pgaadauth
+  # functions there), not in the application database: verified on pg-cbc-prod-cc-001, Gate 020A, 2026-12-16. It returns
+  # rolname, principaltype, objectid, tenantid, ismfa, isadmin. Same read-only session settings; any failure or ambiguity aborts.
+  $connMap = @('-X','-q','-v','ON_ERROR_STOP=1','-At','-h',$p.database.host,'-U',$adminUser,'-d','postgres')
   $mapSql = "SELECT json_agg(t)::text FROM pgaadauth_list_principals(false) t"
-  $mapRaw = (& psql @conn -c $mapSql) -join ''
+  $mapRaw = (& psql @connMap -c $mapSql) -join ''
   if ($LASTEXITCODE -ne 0 -or -not $mapRaw) { throw "pgaadauth_list_principals unavailable: cannot verify worker principal mapping (fail closed)" }
   $rows = @($mapRaw | ConvertFrom-Json)
 } finally { Remove-Item Env:PGPASSWORD, Env:PGSSLMODE, Env:PGSSLROOTCERT, Env:PGOPTIONS -ErrorAction SilentlyContinue }

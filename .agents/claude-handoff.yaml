@@ -4,7 +4,7 @@ project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
 gate: "020A"
 branch: "gate-020a-step5-web-whatif-log"
-base_commit: "bde0218fa71d0153af3bd2b101eec0e44fee4e05"
+base_commit: "bde0218fa71d0153af3bd2b101eec0e44fee4e05"   # branch point; master (c9aa0bf, PR #69 merge) was merged in on 2026-12-17
 head_commit: "6f713572c268c6c734d5675166acecfd8d260e8c"   # the latest log commit; this handoff commit sits on top, so status stays in_progress
 date: "2026-12-17"
 summary: >-
@@ -122,5 +122,5 @@ risks_or_findings:
   - "Worker throughput is one scan per 5-minute run (batch size 1)."
   - "Runbook stage 8 needs the Windows deviations logged in the gate document, and its role ALTER fails as the Azure Entra admin; the raw error was not provided to the agent."
   - "The /auth/azure/start read-only check probably created one unused, expiring sign-in state row in cbc_cleanstart."
-  - "This file is also changed by PR #69; whichever PR merges second will need this file's conflict resolved."
+  - "PR #69 (Gate 020B action log) was merged by the founder on 2026-12-17 as c9aa0bf (admin bypass of the review ruleset; Vercel Preview only, Production still c8c4d6b). master was merged into this branch; the handoff conflict was resolved by keeping this Gate 020A checkpoint. PR #69's checkpoint is preserved in docs/gates/gate-020b-entra-signin-authorization.md on master and in its git history."
 decision_needed_from_founder: "Review and, if satisfied, merge this PR."

@@ -26,7 +26,8 @@ commands_run:
   - "git grep on master, PR #58's branch and d43dc43 for the TLS blocker; git ls-tree for migrations and Dockerfiles"
   - "node scripts/state-reconcile/cli.ts --write on a scratch copy; data-identical parse check; canonical copy adopted"
   - "node scripts/state-reconcile/cli.ts --check: consistent, exit 0"
-  - "git diff --cached --check: exit 0; git commit -F <message file>: 292f0bd"
+  - "git diff --cached --check: exit 0; git commit -F <message file>: 292f0bd (state and gate doc), 80aa528 (handoff)"
+  - "git push -u origin gate-020d-state-reconciliation (new branch); gh pr create --draft --base master: PR #72"
 validation:
   build: "not run: docs and state only"
   results:
@@ -43,11 +44,12 @@ git_diff_stat: ".agents/state.yaml | 389 +-; docs/gates/gate-020d-state-reconcil
 delegated_actions:     # AGENTS.md section 6.2 - report every one
   local_commits:
     - "292f0bd50cc3f895666f9b1477ea7ebc78e8848f"
+    - "80aa528"
   pushed_branch: "gate-020d-state-reconciliation"
-  pushed_head: ""
+  pushed_head: "80aa528"   # pushed 2026-12-17; this handoff update follows it
   draft_pr:
-    number: ""
-    url: ""
+    number: "72"
+    url: "https://github.com/wberytech-stack/checkbeforeclick/pull/72"
     is_draft: true     # must stay true; ready-for-review is founder-only
 founder_only_actions_requested:
   - "Merge this PR (merge approval acknowledging Vercel, section 20)"

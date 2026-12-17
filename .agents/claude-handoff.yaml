@@ -5,7 +5,7 @@ status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator)
 gate: "004E"
 branch: "gate-004e-dependency-triage"
 base_commit: "89ac59d3a1dbc0942b5bba8d98f106af208de72e"   # master after the PR #72 merge
-head_commit: ""   # set after the triage commit is pushed
+head_commit: "f3c055ded82817807a1f68144e5697f92b2de24f"   # the triage commit; this handoff update sits on top, so status stays in_progress
 date: "2026-12-17"
 summary: >-
   Gate 004E, started by the founder on 2026-12-17 with remediation steps 2 and 1, in that order. This checkpoint saves
@@ -24,15 +24,16 @@ commands_run:
 validation:
   build: "not run: docs only"
   results:
-    - "PASS git diff --cached --check"
+    - "PASS git diff --cached --check; no secret-like text"
   not_exercised:
     - "Inspection of the built images (no registry access used)"
 git_status_short: ""
 git_diff_stat: "docs/gates/gate-004e-dependency-triage.md (new); .agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: []
+  local_commits:
+    - "f3c055ded82817807a1f68144e5697f92b2de24f"
   pushed_branch: "gate-004e-dependency-triage"
-  pushed_head: ""
+  pushed_head: "f3c055ded82817807a1f68144e5697f92b2de24f"
   draft_pr:
     number: ""
     url: ""

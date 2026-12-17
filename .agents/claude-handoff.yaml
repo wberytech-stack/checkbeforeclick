@@ -1,33 +1,33 @@
 # Claude Code checkpoint handoff. Data only - not an approval (AGENTS.md section 3).
 schema_version: 4
 project: cbc
-status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: ""
-branch: ""
-base_commit: ""
-head_commit: ""
-date: ""
-summary: ""
-changed_files: []
+status: ready_for_review    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
+gate: "004E step 2"
+branch: "gate-004e-image-endpoint-off"
+base_commit: "1850627"
+head_commit: "f431b90"
+date: "2026-12-17"
+summary: "Close /_next/image in Azure-only mode: proxy matcher no longer excludes it (allowlist denies) and images.unoptimized in Azure-only builds. No package change. Draft PR into gate-008b-azure-oidc-foundation per founder."
+changed_files: [next.config.ts, proxy.ts, scripts/azure-auth/test-azure-web-routing.ts]
 commands_run: []
 validation:
-  build: ""
-  results: []          # full PASS/FAIL lines
-  not_exercised: []
+  build: "CBC_AZURE_ONLY_MODE=1 npm run build: exit 0; built required-server-files.json has unoptimized: true"
+  results: ["Azure-only web routing: 42 offline assertions passed", "npx tsc --noEmit: exit 0", "standalone 127.0.0.1 Azure-only: /_next/image?url=... 404, /api/healthz 200, /api/scan 404"]          # full PASS/FAIL lines
+  not_exercised: ["layer 2 in isolation (proxy denies first)", "Vercel image service exposure", "image build or deploy (founder-only)"]
 git_status_short: ""
 git_diff_stat: ""
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: []    # SHAs
-  pushed_branch: ""    # the gate branch only; never master
-  pushed_head: ""
+  local_commits: ["f431b90"]    # SHAs
+  pushed_branch: "gate-004e-image-endpoint-off"    # the gate branch only; never master
+  pushed_head: "f431b90"
   draft_pr:
-    number: ""
-    url: ""
+    number: "73"
+    url: "https://github.com/wberytech-stack/checkbeforeclick/pull/73"
     is_draft: true     # must stay true; ready-for-review is founder-only
 founder_only_actions_requested: []   # AGENTS.md section 6.3 - asked, not taken
 review_changes: []        # AGENTS.md section 6.4 - each: { id: "", status: addressed | deferred, commit: "", note: "" }
 deferred_review_items: [] # out of scope, founder-only, or ambiguous - not implemented
 state_yaml_discrepancies: []   # conflicts with repository evidence (AGENTS.md section 1)
 could_not_do: []
-risks_or_findings: []
-decision_needed_from_founder: ""
+risks_or_findings: ["Triage doc step 2 names only the matcher layer; images.unoptimized added on founder instruction (both layers)."]
+decision_needed_from_founder: "Review draft PR #73 (base gate-008b-azure-oidc-foundation); step 1 (next upgrade) is a dependency change needing founder approval."

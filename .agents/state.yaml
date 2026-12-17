@@ -8,8 +8,8 @@
 #     - { type: commit | branch | file | gate_doc | git_log, ref: "<sha | path[:line] | branch>" }
 #   verified_at: YYYY-MM-DD   # date the evidence was last inspected in a session
 #   Dates are calendar dates in the local execution environment's timezone
-#   (UTC-04:00 for the recorded checks; the merge commits' committer dates carry
-#   the same offset). Merge records written by the Gate 005E reconciler use the merge
+#   (UTC-04:00 for the checks recorded up to 2026-10-29, UTC-05:00 from 2026-12-16;
+#   the merge commits' committer dates carry the same offset). Merge records written by the Gate 005E reconciler use the merge
 #   commit's committer date (scripts/state-reconcile/reconcile.ts apply()), so they
 #   stay deterministic; snapshot_date is the date the whole file was last re-verified.
 #   status: verified | unverified
@@ -17,17 +17,19 @@
 
 schema_version: 4
 project: cbc
-snapshot_date: 2026-10-19
+snapshot_date: 2026-12-17 # Gate 020D: re-verified against origin/master at 5fe83b0
 
 repository:
   remote: github.com/wberytech-stack/checkbeforeclick
   integration_base:
     branch: master
-    verified_at: 2026-10-16
+    verified_at: 2026-12-17
     commit_source: "derived: git rev-parse origin/master at read time; never stored (Gate 005E)"
   github_pr_metadata:
-    status: unverified
-    note: gh CLI unavailable; PR facts below come from merge commits only
+    status: verified
+    verified_at: 2026-12-17
+    note: >-
+      gh CLI available since Gate 020A. PR numbers, titles, draft state and merger below come from the GitHub API (gh pr view / gh pr list), which is GitHub evidence, not git evidence; merge facts are also checked in git.
 
 merged_prs_on_master:
   - pr: 23
@@ -115,6 +117,71 @@ merged_prs_on_master:
     scope: post-merge reconciliation after PR #41 (PR #41 records; founder-reported Vercel deployment noted; docs and state only)
     evidence: [{type: commit, ref: "29e98c3"}]
     verified_at: 2026-10-19
+  - pr: 43
+    gate: 006C
+    scope: P5b secrets 5-7 founder-reported record and PR #42 state record (docs and state only)
+    evidence: [{type: commit, ref: "1810aeb"}]
+    verified_at: 2026-12-17
+  - pr: 46
+    gate: 006C
+    scope: Azure staging never receives the Google Web Risk key (Bicep and safety tests)
+    evidence: [{type: commit, ref: "fbf2bf5"}]
+    verified_at: 2026-12-17
+  - pr: 48
+    gate: 006C
+    scope: single-dispatch Azure staging workflow (one approval, checked what-if, pinned digest); staging-app.bicep and staging-guard.mjs
+    evidence: [{type: commit, ref: "02396e9"}]
+    verified_at: 2026-12-17
+  - pr: 49
+    gate: 006C
+    scope: staging guard handles what-if secret masking (compiled-template check)
+    evidence: [{type: commit, ref: "96b76b2"}]
+    verified_at: 2026-12-17
+  - pr: 50
+    gate: 006C
+    scope: read-only staging integration verification (staging-verify workflow)
+    evidence: [{type: commit, ref: "9120628"}]
+    verified_at: 2026-12-17
+  - pr: 51
+    gate: 006C
+    scope: authenticated staging journeys tooling, cross-tenant checks (staging-auth-journeys workflow; gate doc)
+    evidence: [{type: commit, ref: "6b9a3cb"}, {type: gate_doc, ref: docs/gates/gate-006c-authenticated-staging-verification.md}]
+    verified_at: 2026-12-17
+  - pr: 52
+    gate: 006C
+    scope: founder-run staging auth bootstrap scripts and gate doc
+    evidence: [{type: commit, ref: "e9c2a5f"}, {type: gate_doc, ref: docs/gates/gate-006c-staging-auth-bootstrap.md}]
+    verified_at: 2026-12-17
+  - pr: 53
+    gate: 006C
+    scope: staging-auth bootstrap GET requests never carry a body (fix and tests)
+    evidence: [{type: commit, ref: "c8c4d6b"}]
+    verified_at: 2026-12-17
+  - pr: 67
+    gate: 020A
+    scope: AGENTS.md section 20A and authorization record docs/authorizations/2026-12-16-azure-staging.md (docs only)
+    evidence: [{type: commit, ref: "97b7104"}]
+    verified_at: 2026-12-17
+  - pr: 68
+    gate: 020B
+    scope: authorization record docs/authorizations/2026-12-16-entra-signin-app.md (docs only)
+    evidence: [{type: commit, ref: "bde0218"}]
+    verified_at: 2026-12-17
+  - pr: 69
+    gate: 020B
+    scope: Gate 020B action log (docs only)
+    evidence: [{type: commit, ref: "c9aa0bf"}]
+    verified_at: 2026-12-17
+  - pr: 70
+    gate: 020A
+    scope: Gate 020A action log, steps 5-9 (docs only)
+    evidence: [{type: commit, ref: "36cb86a"}]
+    verified_at: 2026-12-17
+  - pr: 71
+    gate: 020C
+    scope: S9 cutover runbook and the cutover authorization record docs/authorizations/2026-12-17-azure-cutover.md (docs only)
+    evidence: [{type: commit, ref: "5fe83b0"}]
+    verified_at: 2026-12-17
 
 merged_branches_on_master:
   # founder-approved merges. merge_method absent = merge commit (first-parent + second parent == branch_head);
@@ -253,37 +320,233 @@ merged_branches_on_master:
     content: "Gate 006C post-merge reconciliation after PR #41 (PR #42, GitHub merge commit; tree identical to 8c83df7)"
     evidence: [{type: commit, ref: "29e98c3"}, {type: git_log, ref: "merge-base --is-ancestor 8c83df7 origin/master; 8c83df7 = refs/pull/42/head; git diff 8c83df7 29e98c3 empty"}]
     verified_at: 2026-10-19
+  - branch: gate-006c-p5b-secrets-5-7-record
+    branch_head: "3161596"
+    merge_commit: "1810aeb4c2d13782a192a302cc0b6cd9bad5d2d9"
+    parents: ["29e98c3", "3161596"]
+    content: "Gate 006C P5b secrets 5-7 record and PR #42 state record (PR #43, GitHub merge commit)"
+    evidence: [{type: commit, ref: "1810aeb"}, {type: git_log, ref: "merge-base --is-ancestor 3161596 origin/master; 3161596 = head of PR #43; git diff 3161596 1810aeb empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-azure-staging-sprint
+    branch_head: "d37c8a4"
+    merge_commit: "fbf2bf57049ed0e54a29ea05af473f0d30d75ada"
+    parents: ["1810aeb", "d37c8a4"]
+    content: "Gate 006C: Azure staging never receives the Google Web Risk key (PR #46, GitHub merge commit)"
+    evidence: [{type: commit, ref: "fbf2bf5"}, {type: git_log, ref: "merge-base --is-ancestor d37c8a4 origin/master; d37c8a4 = head of PR #46; git diff d37c8a4 fbf2bf5 empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-single-dispatch-staging
+    branch_head: "03f74ee"
+    merge_commit: "02396e9908824c44427ab2434d83318ec958044a"
+    parents: ["fbf2bf5", "03f74ee"]
+    content: "Gate 006C: single-dispatch Azure staging (PR #48, GitHub merge commit)"
+    evidence: [{type: commit, ref: "02396e9"}, {type: git_log, ref: "merge-base --is-ancestor 03f74ee origin/master; 03f74ee = head of PR #48; git diff 03f74ee 02396e9 empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-whatif-secret-masking
+    branch_head: "81adf6e"
+    merge_commit: "96b76b2c339f77dc198daa6e7dbb243ab58f596b"
+    parents: ["02396e9", "81adf6e"]
+    content: "Gate 006C: staging guard handles what-if secret masking (PR #49, GitHub merge commit)"
+    evidence: [{type: commit, ref: "96b76b2"}, {type: git_log, ref: "merge-base --is-ancestor 81adf6e origin/master; 81adf6e = head of PR #49; git diff 81adf6e 96b76b2 empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-staging-integration-verify
+    branch_head: "6b05f7c"
+    merge_commit: "9120628992bfd17a22ee4004792b2c96e103bf2c"
+    parents: ["96b76b2", "6b05f7c"]
+    content: "Gate 006C: read-only staging integration verification (PR #50, GitHub merge commit)"
+    evidence: [{type: commit, ref: "9120628"}, {type: git_log, ref: "merge-base --is-ancestor 6b05f7c origin/master; 6b05f7c = head of PR #50; git diff 6b05f7c 9120628 empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-authenticated-staging-verify
+    branch_head: "a299fb6"
+    merge_commit: "6b9a3cb15a7fe69b861faad2230db812d39472b6"
+    parents: ["9120628", "a299fb6"]
+    content: "Gate 006C: authenticated staging journeys tooling (PR #51, GitHub merge commit)"
+    evidence: [{type: commit, ref: "6b9a3cb"}, {type: git_log, ref: "merge-base --is-ancestor a299fb6 origin/master; a299fb6 = head of PR #51; git diff a299fb6 6b9a3cb empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-staging-auth-bootstrap
+    branch_head: "5d4aea9"
+    merge_commit: "e9c2a5f1d852c4390bca7a1d43dfaa682e436d16"
+    parents: ["6b9a3cb", "5d4aea9"]
+    content: "Gate 006C: founder-run staging auth bootstrap (PR #52, GitHub merge commit)"
+    evidence: [{type: commit, ref: "e9c2a5f"}, {type: git_log, ref: "merge-base --is-ancestor 5d4aea9 origin/master; 5d4aea9 = head of PR #52; git diff 5d4aea9 e9c2a5f empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-bootstrap-http-get-fix
+    branch_head: "0ccab86"
+    merge_commit: "c8c4d6ba95c15003b054cc6980cdb8e0694fa38c"
+    parents: ["e9c2a5f", "0ccab86"]
+    content: "Gate 006C: bootstrap GET requests carry no body (PR #53, GitHub merge commit); the latest Vercel Production deployment (GitHub deployments API)"
+    evidence: [{type: commit, ref: "c8c4d6b"}, {type: git_log, ref: "merge-base --is-ancestor 0ccab86 origin/master; 0ccab86 = head of PR #53; git diff 0ccab86 c8c4d6b empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-020a-azure-operating-authorization
+    branch_head: "052a81b"
+    merge_commit: "97b7104ce5e162832e860ab243db44a59777bcde"
+    parents: ["c8c4d6b", "052a81b"]
+    content: "Gate 020A: AGENTS.md section 20A and the first Azure authorization record (PR #67, GitHub merge commit)"
+    evidence: [{type: commit, ref: "97b7104"}, {type: git_log, ref: "merge-base --is-ancestor 052a81b origin/master; 052a81b = head of PR #67; git diff 052a81b 97b7104 empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-020b-widen-azure-authorization
+    branch_head: "4eed396"
+    merge_commit: "bde0218fa71d0153af3bd2b101eec0e44fee4e05"
+    parents: ["97b7104", "4eed396"]
+    content: "Gate 020B: Entra sign-in app authorization record (PR #68, GitHub merge commit)"
+    evidence: [{type: commit, ref: "bde0218"}, {type: git_log, ref: "merge-base --is-ancestor 4eed396 origin/master; 4eed396 = head of PR #68; git diff 4eed396 bde0218 empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-020b-entra-signin-action-log
+    branch_head: "a849a20"
+    merge_commit: "c9aa0bf49e04b38b917618d91148eabf08e35057"
+    parents: ["bde0218", "a849a20"]
+    content: "Gate 020B action log (PR #69, GitHub merge commit)"
+    evidence: [{type: commit, ref: "c9aa0bf"}, {type: git_log, ref: "merge-base --is-ancestor a849a20 origin/master; a849a20 = head of PR #69; git diff a849a20 c9aa0bf empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-020a-step5-web-whatif-log
+    branch_head: "a0462c4"
+    merge_commit: "36cb86a4bcd3a9dd69826f2e219b23e7e8f4e9b3"
+    parents: ["c9aa0bf", "a0462c4"]
+    content: "Gate 020A action log, steps 5-9 (PR #70, GitHub merge commit)"
+    evidence: [{type: commit, ref: "36cb86a"}, {type: git_log, ref: "merge-base --is-ancestor a0462c4 origin/master; a0462c4 = head of PR #70; git diff a0462c4 36cb86a empty"}]
+    verified_at: 2026-12-17
+  - branch: gate-020c-cutover-docs
+    branch_head: "b0ec478"
+    merge_commit: "5fe83b038fe9f488bc164e9413dfef7eee475986"
+    parents: ["36cb86a", "b0ec478"]
+    content: "Gate 020C: S9 cutover runbook and cutover authorization record (PR #71, GitHub merge commit)"
+    evidence: [{type: commit, ref: "5fe83b0"}, {type: git_log, ref: "merge-base --is-ancestor b0ec478 origin/master; b0ec478 = head of PR #71; git diff b0ec478 5fe83b0 empty"}]
+    verified_at: 2026-12-17
 
 unmerged_gate_branches:
   # not ancestors of origin/master (derived from git, never a stored SHA); base and push_state per branch
   - branch: gate-003r-runtime-smoke-validation
     commit: "7ec9019"
     origin_commit: "f25a02b"
-    push_state: origin behind local
+    push_state: "origin behind local (2026-10-16). Gate 020D, 2026-12-17: origin head f25a02b is in master's history; local head 7ec9019 is not in this clone, so unverified"
     content: Gate 003R disposable validation results and findings (docs)
     evidence: [{type: branch, ref: gate-003r-runtime-smoke-validation}]
     verified_at: 2026-10-16
   - branch: gate-003s-migration-004-apply-runbook
     commit: "b192977"
     base: gate-003r-runtime-smoke-validation
-    push_state: local only
+    push_state: "local only (2026-10-16). Gate 020D, 2026-12-17: no origin branch and commit b192977 not in this clone, so unverified"
     content: Gate 003S migration 004 apply runbook (docs only, not executed)
     evidence: [{type: branch, ref: gate-003s-migration-004-apply-runbook}]
     verified_at: 2026-10-16
   - branch: gate-003u-postgres-tls-verification
     commit: "7973f0e"
     base: master@3e24285
-    push_state: local only
+    push_state: "local only (2026-10-16). Gate 020D, 2026-12-17: no origin branch and commit 7973f0e not in this clone, so unverified. Verified TLS is now in draft PR #58 (src/server/db/config.ts)"
     content: verified TLS in src/server/db/postgres.ts
     evidence: [{type: branch, ref: gate-003u-postgres-tls-verification}]
     verified_at: 2026-10-16
   - branch: gate-005b-agent-loop-smoke
     commit: "a3971e7"
     base: master@3e24285
-    push_state: pushed (origin == local)
+    push_state: "pushed (origin == local); re-checked 2026-12-17: origin/gate-005b-agent-loop-smoke = a3971e7, not in master's history"
     content: Gate 005B agent loop smoke test doc (docs only)
     evidence: [{type: branch, ref: gate-005b-agent-loop-smoke}]
-    verified_at: 2026-10-16
+    verified_at: 2026-12-17
+  - branch: gate-005f-automation-governance
+    commit: "447de97"
+    base: master
+    push_state: "pushed; open draft PR #27 (GitHub API, 2026-12-17)"
+    content: "Gate 005F — Automation Governance"
+    evidence: [{type: branch, ref: gate-005f-automation-governance}]
+    verified_at: 2026-12-17
+  - branch: gate-005g-reviewer-adapter
+    commit: "ab083de"
+    base: master
+    push_state: "pushed; open draft PR #28 (GitHub API, 2026-12-17)"
+    content: "Gate 005G — Automated Reviewer Adapter"
+    evidence: [{type: branch, ref: gate-005g-reviewer-adapter}]
+    verified_at: 2026-12-17
+  - branch: gate-005h-codex-review-loop
+    commit: "b52016c"
+    base: master
+    push_state: "pushed; open draft PR #44 (GitHub API, 2026-12-17)"
+    content: "Gate 005H: founder-run Claude -> Codex -> Claude review loop (draft)"
+    evidence: [{type: branch, ref: gate-005h-codex-review-loop}]
+    verified_at: 2026-12-17
+  - branch: gate-007a-scanner-rate-limiting
+    commit: "fe91972"
+    base: master
+    push_state: "pushed; open draft PR #45 (GitHub API, 2026-12-17)"
+    content: "Gate 007A: scanner rate limiting and execution-time Web Risk budget (draft)"
+    evidence: [{type: branch, ref: gate-007a-scanner-rate-limiting}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-staging-only-switch
+    commit: "a8360cf"
+    base: master
+    push_state: "pushed; open draft PR #47 (GitHub API, 2026-12-17)"
+    content: "Gate 006C: Phase B provisions staging only (deployProductionApp, default false)"
+    evidence: [{type: branch, ref: gate-006c-staging-only-switch}]
+    verified_at: 2026-12-17
+  - branch: fix-gate006c-stop-retry-warning
+    commit: "bb57965"
+    base: master
+    push_state: "pushed; open draft PR #54 (GitHub API, 2026-12-17)"
+    content: "Gate006C: stop claiming bootstrap retries are safe after partial writes"
+    evidence: [{type: branch, ref: fix-gate006c-stop-retry-warning}]
+    verified_at: 2026-12-17
+  - branch: claude/sweet-gates-x94lkp
+    commit: "4729aaf"
+    base: master
+    push_state: "pushed; open draft PR #55 (GitHub API, 2026-12-17)"
+    content: "Gate 007A round 5: integrate master (Gate 006C) into PR #45; cross-gate tests (draft)"
+    evidence: [{type: branch, ref: claude/sweet-gates-x94lkp}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-staging-rls-preflight
+    commit: "d38eb85"
+    base: master
+    push_state: "pushed; open draft PR #56 (GitHub API, 2026-12-17)"
+    content: "Gate006C: add read-only staging RLS safety preflight (draft)"
+    evidence: [{type: branch, ref: gate-006c-staging-rls-preflight}]
+    verified_at: 2026-12-17
+  - branch: gate-006c-browser-role-hardening-draft
+    commit: "628ade9"
+    base: master
+    push_state: "pushed; open draft PR #57 (GitHub API, 2026-12-17)"
+    content: "Gate006C: draft browser-role privilege hardening and cache isolation checks"
+    evidence: [{type: branch, ref: gate-006c-browser-role-hardening-draft}]
+    verified_at: 2026-12-17
+  - branch: gate-008a-azure-data-plane
+    commit: "8641e3b"
+    base: master
+    push_state: "pushed; open draft PR #58 (GitHub API, 2026-12-17)"
+    content: "Gate 008A: Azure data plane - Entra DB auth, verified TLS, identity binding, scan integrity (draft)"
+    evidence: [{type: branch, ref: gate-008a-azure-data-plane}]
+    verified_at: 2026-12-17
+  - branch: gate-008b-azure-oidc-foundation
+    commit: "1850627"
+    base: master
+    push_state: "pushed; open draft PR #59 (GitHub API, 2026-12-17)"
+    content: "Gate 008B: Entra External ID OIDC foundation and trusted transport (draft)"
+    evidence: [{type: branch, ref: gate-008b-azure-oidc-foundation}]
+    verified_at: 2026-12-17
+  - branch: gate-agent-orchestration-plan
+    commit: "9c41a1c"
+    base: master
+    push_state: "pushed; open draft PR #60 (GitHub API, 2026-12-17)"
+    content: "Draft: bounded Claude Code + OpenAI orchestration pilot plan"
+    evidence: [{type: branch, ref: gate-agent-orchestration-plan}]
+    verified_at: 2026-12-17
+  - branch: gate-agent-pilot-review-only
+    commit: "90567e1"
+    base: master
+    push_state: "pushed; open draft PR #61 (GitHub API, 2026-12-17)"
+    content: "Draft: disabled CBC agent pilot workflow and offline review/correction scaffold"
+    evidence: [{type: branch, ref: gate-agent-pilot-review-only}]
+    verified_at: 2026-12-17
+  - branch: gate-009a-two-agent-collaboration-protocol
+    commit: "fbb097e"
+    base: master
+    push_state: "pushed; open draft PR #64 (GitHub API, 2026-12-17)"
+    content: "docs(009A): two-agent collaboration protocol and guardrails (docs only)"
+    evidence: [{type: branch, ref: gate-009a-two-agent-collaboration-protocol}]
+    verified_at: 2026-12-17
+  - branch: gate-009b-agent-pilot-workflows
+    commit: "6fdfe99"
+    base: master
+    push_state: "pushed; open draft PR #65 (GitHub API, 2026-12-17)"
+    content: "feat(009B): event-driven agent pilot (disabled), identity test A1-A7 and runbook"
+    evidence: [{type: branch, ref: gate-009b-agent-pilot-workflows}]
+    verified_at: 2026-12-17
 
 gates:
   "002":
@@ -389,7 +652,7 @@ gates:
   "006C":
     status: in_progress_p5b_written
     scope: >-
-      Started 2026-10-17 for planning and offline validation (PRs #34-#37: plan, BCP138 fix, B4 runbook, P8). Founder then authorized and ran B4 (Phase A what-if: PASSED, 6 to create, 2 to ignore) and B5 (Phase A create: Succeeded; 5 read-only post-checks passed) against master@c220dda; Claude ran no Azure command. Phase A resources exist; no Container App (docs/gates/gate-006c-b4-b5-results.md). P6 merged (PR #39). P5b written: all 7 Key Vault secrets each individually authorized and created by the founder (production secrets 5-7 each by separate explicit production approval), metadata-verified, founder-reported 2026-10-19; NO secret value runtime-verified; recorded via PRs #41, #42 and this record (docs/gates/gate-006c-p5b-key-vault-secrets.md). Final names-only check, OIDC/GitHub, Supabase redirect, B6/B7 and smoke tests not started; nothing deployed to Azure.
+      Started 2026-10-17 for planning and offline validation (PRs #34-#37: plan, BCP138 fix, B4 runbook, P8). Founder then authorized and ran B4 (Phase A what-if: PASSED, 6 to create, 2 to ignore) and B5 (Phase A create: Succeeded; 5 read-only post-checks passed) against master@c220dda; Claude ran no Azure command. Phase A resources exist; no Container App (docs/gates/gate-006c-b4-b5-results.md). P6 merged (PR #39). P5b written: all 7 Key Vault secrets each individually authorized and created by the founder (production secrets 5-7 each by separate explicit production approval), metadata-verified, founder-reported 2026-10-19; NO secret value runtime-verified; recorded via PRs #41, #42 and this record (docs/gates/gate-006c-p5b-key-vault-secrets.md). Final names-only check, OIDC/GitHub, Supabase redirect, B6/B7 and smoke tests not started; nothing deployed to Azure (as of 2026-10-19). Gate 020D update (2026-12-17): PRs #43, #46 and #48-#53 merged staging tooling only (Web Risk key withheld from staging, single-dispatch staging workflow, what-if masking guard, staging-verify, staging-auth-journeys, founder-run auth bootstrap and its GET fix). docs/gates/gate-006c-authenticated-staging-verification.md says "Nothing here has run against staging" apart from the automated I1-I8 checks (passed in run 40183184495). The staging Container App ca-cbc-web-stg-cc-001 now exists: the Gate 020A what-if (2026-12-16/17) lists it as an existing resource (Ignore). How and when it was deployed is not recorded on master (unverified).
     decisions:
       - {id: P5a, status: confirmed, date: 2026-10-17, note: "founder confirmed the 7 Key Vault secret names in the merged plan"}
       - {id: P5b, status: written_metadata_verified, date: 2026-10-19, note: "founder-only. All 7 secrets each individually authorized by the founder and then created by the founder; production secrets 5-7 each by a separate explicit production approval naming the secret and tool SHA-256. Each exactly one enabled version, no expiry; vault 8 active incl. 1 pre-existing (untouched). Founder-reported, not repository evidence; NO value runtime-verified (only at B7 and smoke tests) (docs/gates/gate-006c-p5b-key-vault-secrets.md)"}
@@ -401,15 +664,49 @@ gates:
       date: 2026-10-19
       phase_a: "2026-10-17: Phase A created by the founder (deployment cbc-hosting-phase-a Succeeded): id-cbc-web-cc-001, crcbcprodcc001 (Basic), log-cbc-prod-cc-001, cae-cbc-prod-cc-001, AcrPull and Key Vault Secrets User assignments (ServicePrincipal). Evidence is founder-run CLI output recorded in the gate doc, not repository evidence; agents have no Azure access"
       key_vault_secrets: "2026-10-19 (founder-run tools; redacted founder-local evidence analyzed by Claude; names, versions and metadata only, no values): all 7 created and metadata-verified, each exactly one enabled version, no expiry: cbc-stg-inngest-event-key, cbc-stg-inngest-signing-key, cbc-stg-supabase-service-role-key, cbc-shared-google-web-risk-api-key, cbc-prod-inngest-event-key (dedicated Inngest key azure-production-cbc), cbc-prod-inngest-signing-key (current production signing key, no rotation), cbc-prod-supabase-service-role-key (existing service_role, project qnjqwmcsfpmpnvlnomat); vault 8 active incl. 1 pre-existing. Each individually founder-authorized; 5-7 by separate production approvals"
-      not_exercised: "Key Vault reference resolution by the apps (B7); B6/B7; staging and production smoke tests; value correctness of any secret; final names-only check; any Azure deployment"
+      not_exercised: "Key Vault reference resolution by the apps (B7); B6/B7; staging and production smoke tests; value correctness of any secret; final names-only check (as of 2026-10-19; the later existence of ca-cbc-web-stg-cc-001 is in the scope note)"
     phase_b_inputs: {stagingPublicOrigin: "https://ca-cbc-web-stg-cc-001.lemonmeadow-5efc7b91.canadacentral.azurecontainerapps.io", registryLoginServer: crcbcprodcc001.azurecr.io}
-    evidence: [{type: commit, ref: "e63b87b"}, {type: commit, ref: "3fad5db"}, {type: commit, ref: "c220dda"}, {type: gate_doc, ref: docs/gates/gate-006c-staging-readiness-plan.md}, {type: gate_doc, ref: docs/gates/gate-006c-offline-validation.md}, {type: gate_doc, ref: docs/gates/gate-006c-b4-b5-results.md}, {type: gate_doc, ref: docs/gates/gate-006c-p5b-key-vault-secrets.md}, {type: commit, ref: "e653f6f"}, {type: commit, ref: "29e98c3"}]
-    verified_at: 2026-10-19
+    evidence: [{type: commit, ref: "e63b87b"}, {type: commit, ref: "3fad5db"}, {type: commit, ref: "c220dda"}, {type: gate_doc, ref: docs/gates/gate-006c-staging-readiness-plan.md}, {type: gate_doc, ref: docs/gates/gate-006c-offline-validation.md}, {type: gate_doc, ref: docs/gates/gate-006c-b4-b5-results.md}, {type: gate_doc, ref: docs/gates/gate-006c-p5b-key-vault-secrets.md}, {type: commit, ref: "e653f6f"}, {type: commit, ref: "29e98c3"}, {type: commit, ref: "1810aeb"}, {type: commit, ref: "c8c4d6b"}, {type: gate_doc, ref: docs/gates/gate-006c-authenticated-staging-verification.md}, {type: gate_doc, ref: docs/gates/gate-006c-staging-auth-bootstrap.md}, {type: gate_doc, ref: docs/gates/gate-020a-azure-operating-authorization.md}]
+    verified_at: 2026-12-17
   "agent-framework":
     status: merged_binding
-    note: 'AGENTS.md on master is marked "Status: BINDING" (merged via cbddac2); section 20 (Azure deployments/resources, hard rule) added by Gate 006A via 7e27d04'
-    evidence: [{type: commit, ref: "e1356b0"}, {type: commit, ref: "cbddac2"}, {type: file, ref: "master@cbddac2:AGENTS.md:9"}, {type: commit, ref: "7e27d04"}]
-    verified_at: 2026-10-16
+    note: 'AGENTS.md on master is marked "Status: BINDING" (merged via cbddac2); section 20 (Azure deployments/resources, hard rule) added by Gate 006A via 7e27d04; section 20A (recorded Azure operating authorizations, hard rule) and the matching changes to sections 6.3, 8 and 20 added by Gate 020A via 052a81b, merged as 97b7104 (PR #67)'
+    evidence: [{type: commit, ref: "e1356b0"}, {type: commit, ref: "cbddac2"}, {type: file, ref: "master@cbddac2:AGENTS.md:9"}, {type: commit, ref: "7e27d04"}, {type: commit, ref: "052a81b"}, {type: commit, ref: "97b7104"}, {type: file, ref: "master@5fe83b0:AGENTS.md:392"}]
+    verified_at: 2026-12-17
+  "020A":
+    status: record_superseded_log_merged
+    scope: >-
+      Docs-only gate adopting AGENTS.md section 20A and record 1, docs/authorizations/2026-12-16-azure-staging.md (subscription 62396a6e-7161-417b-b731-c2a51fed34d4, tenant c1ee93a7-7bcb-4268-a528-cec5cf08b46d, production resource group rg-cbc-prod-canadacentral-001, CA$55/month cap, expiry 2026-12-30). The founder's production approval for the record is PR #67 issue comment 7775099650 (posted after the merge). Record 1 was superseded on 2026-12-17 by docs/authorizations/2026-12-17-azure-cutover.md (Gate 020C). The action log (PR #70) covers the image builds, steps 5-9 and their post-checks.
+    azure_state:
+      status: logged_in_gate_doc
+      date: 2026-12-17
+      agent_run: >-
+        Read-only checks, what-if runs and guards; the worker identity apply id-cbc-azworker-cc-001 (record item 3, founder-confirmed; deployment cbc-azworker-identity-33f2988); post-checks (identities, role assignments, job, executions, the worker's count log lines). No deployment, role assignment, Key Vault value read or PostgreSQL connection by the agent.
+      founder_run: >-
+        Web app ca-cbc-azweb-cc-001 (deployment cbc-azweb-stg-33f2988, image cbc-azure-web@sha256:2e3abf4f...d486, minReplicas 0); firewall rule admin-current-ip changed to 86.98.125.0-86.98.125.255; database cbc_cleanstart with roles cbc_owner, cbc_app, cbc_worker and migrations 001-011 from gate-008b-azure-oidc-foundation; worker job caj-cbc-urlworker-cc-001 (deployment cbc-azworker-job-1850627, every 5 minutes, paid Google Web Risk Lookup API calls capped at 96 a day and 2,000 a month); browser test with two new accounts.
+      not_exercised: "The 'Still waiting in the queue' wording; the 11-submission rate test; S8 7-day cost check; S9 cutover"
+    note: >-
+      Open (no change made): cbc_app and cbc_worker can CONNECT to cbc_prod (no create rights); sign-out does not end the External ID session; worker throughput is one scan per 5-minute run; the stage 8 runbook needs Windows deviations and its role ALTER fails as the Azure Entra admin. PRs #67-#71 were merged by wberytech-stack with 0 reviews through the master ruleset's Admin bypass (GitHub API; ruleset 26909176 requires 1 approval).
+    evidence: [{type: commit, ref: "97b7104"}, {type: commit, ref: "36cb86a"}, {type: gate_doc, ref: docs/gates/gate-020a-azure-operating-authorization.md}, {type: file, ref: docs/authorizations/2026-12-16-azure-staging.md}]
+    verified_at: 2026-12-17
+  "020B":
+    status: record_expiring_log_merged
+    scope: >-
+      Docs-only gate adding the Entra sign-in authorization record docs/authorizations/2026-12-16-entra-signin-app.md (External ID tenant af19f0c2-1c22-44d5-8b17-4b5f6af16b05; expiry 2026-12-30), founder approval PR #68 comment 7772568471. The action log (PR #69) records app cbc-azweb-staging (client a92a9678-07a2-427e-8c42-21c1b82445cc), its user flow, admin consent and certificate (thumbprint EE7E9168...4E2A, expires 2027-12-16). Redirect URI on the Azure default domain only. Gate 020C leaves later Entra changes to the founder, outside any record.
+    evidence: [{type: commit, ref: "bde0218"}, {type: commit, ref: "c9aa0bf"}, {type: gate_doc, ref: docs/gates/gate-020b-entra-signin-authorization.md}, {type: file, ref: docs/authorizations/2026-12-16-entra-signin-app.md}]
+    verified_at: 2026-12-17
+  "020C":
+    status: record_in_effect
+    scope: >-
+      Docs-only gate: S9 runbook docs/azure/s9-cutover-runbook.md and record docs/authorizations/2026-12-17-azure-cutover.md, in effect from the founder's merge (5fe83b0, 2026-12-17) to 2027-01-15, cap CA$110/month of new spend above the ~CA$88 baseline, production resource group named in the founder's merge approval. Permits read-only work, cost queries, worker count-line log queries, image builds from master and a template-only custom-domain binding; deployments, DNS, Entra, Key Vault values, role assignments, PostgreSQL and merges stay founder-only. S9 blockers G1-G3 are recorded under blockers.
+    evidence: [{type: commit, ref: "5fe83b0"}, {type: gate_doc, ref: docs/gates/gate-020c-cutover-docs.md}, {type: file, ref: docs/authorizations/2026-12-17-azure-cutover.md}, {type: file, ref: docs/azure/s9-cutover-runbook.md}]
+    verified_at: 2026-12-17
+  "020D":
+    status: in_progress
+    scope: >-
+      Docs-only reconciliation of this file with origin/master at 5fe83b0 (founder-scoped 2026-12-17: keep schema_version 4; list only gate branches; run a read-only Dependabot alert count). The state-reconcile workflow runs its check on every merge, but its PR job needs the founder-only variable CBC_STATE_RECONCILE_PR and the reconciler never adds new merges, so the 13 merges after PR #42 were added by hand.
+    evidence: [{type: gate_doc, ref: docs/gates/gate-020d-state-reconciliation.md}, {type: file, ref: ".github/workflows/state-reconcile.yml"}, {type: file, ref: "scripts/state-reconcile/reconcile.ts:143"}]
+    verified_at: 2026-12-17
   "004A": {status: docs_on_master, evidence: [{type: gate_doc, ref: docs/gates/gate-004a-product-wedge-mvp-roadmap.md}], verified_at: 2026-10-15}
   "004B": {status: docs_on_master, evidence: [{type: gate_doc, ref: docs/gates/gate-004b-browser-extension-mvp-requirements.md}], verified_at: 2026-10-15}
   "004C": {status: docs_on_master, evidence: [{type: gate_doc, ref: docs/gates/gate-004c-dependency-vulnerability-audit-plan.md}], verified_at: 2026-10-15}
@@ -418,11 +715,13 @@ gates:
 blockers:
   - id: tls-unverified-on-master
     detail: >-
-      On master, src/server/db/postgres.ts uses ssl { rejectUnauthorized: false } whenever CBC_DATABASE_SSL != "false". Verified TLS is required before any cloud database connection. Fix exists only on local unmerged branch gate-003u-postgres-tls-verification.
+      On master, src/server/db/postgres.ts uses ssl { rejectUnauthorized: false } whenever CBC_DATABASE_SSL != "false". Verified TLS is required before any cloud database connection. Fix exists only on local unmerged branch gate-003u-postgres-tls-verification. Gate 020D (2026-12-17): still true on master (postgres.ts:29). Verified TLS ({ rejectUnauthorized: true }, servername) is in draft PR #58 (src/server/db/config.ts:98) and in the PR #59 commit d43dc43 that the running Azure web and worker images were built from; it is not on master.
     evidence:
-      - {type: file, ref: master@7e27d04:src/server/db/postgres.ts:29}
+      - {type: file, ref: master@5fe83b0:src/server/db/postgres.ts:29}
       - {type: commit, ref: "7973f0e"}
-    verified_at: 2026-10-16
+      - {type: file, ref: "gate-008a-azure-data-plane:src/server/db/config.ts:98"}
+      - {type: file, ref: "d43dc43:src/server/db/config.ts:98"}
+    verified_at: 2026-12-17
   - id: fast-scan-500-on-master
     detail: >-
       Historical: from 003Q (f82edbd) until 03ace4a, the /api/scan fast path called recordFastScanResult unconditionally; with CBC_DATABASE_URL unset every URL/domain scan returned HTTP 500. Resolved on master at 03ace4a (Gate 003T, PR #29): the helper is opt-in and Supabase writes are the default.
@@ -433,23 +732,29 @@ blockers:
     deployed_impact: {status: unverified, note: "founder confirms with production URL, domain and localhost scans after the 03ace4a Vercel deployment"}
     status: resolved
   - id: migration-004-not-applied
-    detail: Migration 004 is not applied to any real database.
+    detail: >-
+      Migration 004 is not applied to any real database. Gate 020D (2026-12-17): no longer true. The founder applied migrations 001-011 (001-004 identical to master's files, 005-011 only on gate-008b-azure-oidc-foundation) to the new clean-start database cbc_cleanstart on pg-cbc-prod-cc-001 (Gate 020A log, founder-run). Still no record of 004 on cbc_prod.
     evidence:
       - {type: gate_doc, ref: docs/gates/gate-003o-runtime-route-wiring-plan.md}
       - {type: gate_doc, ref: docs/gates/gate-003p-scan-result-persistence-helper.md}
-    verified_at: 2026-10-15
-    live_database_state: {status: unverified}
+      - {type: gate_doc, ref: docs/gates/gate-020a-azure-operating-authorization.md}
+    verified_at: 2026-12-17
+    status: superseded_for_cbc_cleanstart
+    live_database_state: {status: unverified, note: "cbc_prod unverified; cbc_cleanstart per the founder-run Gate 020A log"}
   - id: migration-003-on-cbc-prod
-    detail: No repository record of migration 003 being applied to cbc_prod.
+    detail: No repository record of migration 003 being applied to cbc_prod. (Gate 020D, 2026-12-17 - unchanged for cbc_prod; 003 is applied to cbc_cleanstart, see migration-004-not-applied.)
     evidence: []
     live_database_state: {status: unverified}
   - id: runtime-env-unset
-    detail: CBC_DATABASE_URL is not set and cbc_app does not exist in any real environment.
+    detail: >-
+      CBC_DATABASE_URL is not set and cbc_app does not exist in any real environment. Gate 020D (2026-12-17): no longer true for Azure. cbc_app and cbc_worker exist in cbc_cleanstart, mapped to the managed identities id-cbc-azweb-cc-001 and id-cbc-azworker-cc-001 (live-target evidence accepted, Gate 020A log); the Azure web app and worker job connect with Entra tokens. The Vercel deployment's environment is unverified.
     evidence:
       - {type: gate_doc, ref: docs/gates/gate-003o-runtime-route-wiring-plan.md}
       - {type: file, ref: docs/azure/gate-003-runtime-role-runbook.md}
-    verified_at: 2026-10-15
-    live_environment_state: {status: unverified}
+      - {type: gate_doc, ref: docs/gates/gate-020a-azure-operating-authorization.md}
+    verified_at: 2026-12-17
+    status: superseded_for_azure
+    live_environment_state: {status: unverified, note: "Vercel unverified; Azure per the Gate 020A log"}
   - id: supabase-authenticated-e2e-outstanding
     detail: Real Supabase-authenticated end-to-end validation of /api/scan (Gate 003R scenarios 1-4) has not been run.
     evidence: [{type: commit, ref: "7ec9019"}]
@@ -469,6 +774,20 @@ blockers:
       - {type: file, ref: infra/db/migrations/004_fast_path_function_write_expansion.sql}
       - {type: file, ref: lib/data/index.ts}
     verified_at: 2026-10-15
+  - id: azure-code-not-on-master
+    detail: >-
+      The live Azure images (cbc-azure-web, cbc-azure-worker) were built from gate-008b-azure-oidc-foundation at d43dc43, with Dockerfile.azure-web and Dockerfile.azure-worker, which are not on master. Migrations 005-011 applied to cbc_cleanstart are likewise only on that branch. Draft PRs #58 and #59 must merge (founder-only, merge approval naming Vercel) before the code serving users is on master.
+    evidence:
+      - {type: gate_doc, ref: docs/gates/gate-020a-azure-operating-authorization.md}
+      - {type: git_log, ref: "git cat-file -e origin/master:Dockerfile.azure-web fails; git ls-tree origin/master infra/db/migrations lists 001-004 only"}
+    verified_at: 2026-12-17
+  - id: s9-cutover-gaps
+    detail: >-
+      The S9 cutover is blocked by G1 (check-cleanstart-whatif.mjs accepts only Create for web, minReplicas 0 and the profile's pinned publicOrigin), G2 (azure-only-web.bicep has no ingress customDomains, so a redeploy would drop a custom domain bound outside it) and G3 (azure-code-not-on-master). Each needs its own gate.
+    evidence:
+      - {type: file, ref: docs/azure/s9-cutover-runbook.md}
+      - {type: gate_doc, ref: docs/gates/gate-020c-cutover-docs.md}
+    verified_at: 2026-12-17
 
 deferrals:
   # do not remediate (AGENTS.md section 13)
@@ -477,9 +796,10 @@ deferrals:
     evidence: [{type: gate_doc, ref: docs/gates/gate-004d-postcss-blocked-remediation-note.md}]
     verified_at: 2026-10-15
     current_github_alert_state:
-      status: unverified
+      status: verified
+      verified_at: 2026-12-17
       note: >-
-        A git push on 2026-10-16 printed a GitHub notice of 90 Dependabot alerts on the default branch (6 critical, 42 high, 39 moderate, 3 low), which conflicts with Gate 004D's single deferred alert. Not investigated; not repository evidence.
+        A git push on 2026-10-16 printed a GitHub notice of 90 Dependabot alerts on the default branch (6 critical, 42 high, 39 moderate, 3 low), which conflicts with Gate 004D's single deferred alert. Not investigated; not repository evidence. Gate 020D (2026-12-17 06:10 -05:00, founder-approved read-only query gh api repos/.../dependabot/alerts?state=open, GitHub evidence, not git evidence): 136 open alerts (6 critical, 50 high, 70 medium, 10 low), 4 of them on postcss in package-lock.json (alerts #1 medium GHSA-qx2v-qp2m-jg93, #39 high GHSA-6g55-p6wh-862q, #41 high GHSA-r28c-9q8g-f849, #50 medium GHSA-fxqj-rqcc-2cmp). Still conflicts with Gate 004D's single deferred alert. Nothing remediated (section 13); triage is a founder decision.
 
 off_limits:
   # do not investigate or touch (AGENTS.md section 17)
@@ -492,9 +812,10 @@ off_limits:
     verified_at: 2026-10-15
 
 unverified:
-  - GitHub PR metadata, review state and open PRs (gh unavailable; only merge commits checked)
-  - Current Dependabot alert state on GitHub
-  - Live state of cbc_prod (migrations applied, roles) beyond docs/azure records
+  - "Live state of cbc_prod (migrations applied, roles) beyond docs/azure records. (Gate 020D: the GitHub PR metadata and Dependabot entries that stood here were resolved on 2026-12-17 by gh API queries; see repository.github_pr_metadata and deferrals.)"
+  - "Vercel Production source. Founder-reported 2026-12-17 (not repository evidence): Vercel's Production branch is vercel-production (set 2026-11-29 per the unmerged PR #66 record), pinned at c8c4d6b. Consistent with GitHub's deployments API on 2026-12-17: the latest Production deployment is c8c4d6b (2026-10-29T17:53:29Z) and the merges of PRs #67-#71 produced only Preview deployments"
+  - "How and when the staging Container App ca-cbc-web-stg-cc-001 was deployed (it exists per the Gate 020A what-if; no record on master)"
+  - "Google Web Risk Lookup API price per call (the worker calls uris:search once per scan; caps 96/day and 2,000/month)"
   - "What, if anything, is currently deployed from master. Not repository evidence: on 2026-10-16 23:50 -04:00 (2026-10-17T03:50Z) GitHub showed a Vercel Production deployment with status success for 754b945, and anonymous GETs of checkbeforeclick.com at 23:54 -04:00 returned /api/healthz 200 (route added in 754b945); re-checked 2026-10-17"
   - "Vercel Production deployments of e653f6f (PR #41 merge) and 29e98c3 (PR #42 merge). Founder-reported, not repository evidence and not independent runtime validation: on 2026-10-19 the founder observed the e653f6f deployment as Ready and confirmed the 29e98c3 deployment completed. PRs #41 and #42 changed only docs/ and .agents/state.yaml (git diff --stat 15f4fa1 29e98c3), so no application behavior changed; no runtime checks were run by agents"
-  - "Node version of the Vercel runtime (the repository now pins node:24.14.0 only for the Azure image in Dockerfile, which is not deployed anywhere)"
+  - "Node version of the Vercel runtime (the repository now pins node:24.14.0 only for the Azure image in Dockerfile, which is not deployed anywhere). (Gate 020D: master's Dockerfile is still not deployed; the live Azure images use Dockerfile.azure-web and Dockerfile.azure-worker from PR #59's branch, see blockers.azure-code-not-on-master)"

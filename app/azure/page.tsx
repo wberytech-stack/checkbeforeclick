@@ -29,7 +29,10 @@ const MAX_POLLS = 72;
 
 export default function AzureScanPage() {
   const [input, setInput] = useState("");
-  const [scanId, setScanId] = useState<string | null>(null);
+  // Keep the selected URL with its scan ID. The editable form and refreshed
+  // history are independent and must never relabel an investigation in flight.
+  const [investigationTarget, setInvestigationTarget] = useState<{ id: string; rawInput: string } | null>(null);
+  const scanId = investigationTarget?.id ?? null;
   const [scan, setScan] = useState<AzureScanView | null>(null);
   const [busy, setBusy] = useState(false);
   const [loginRequired, setLoginRequired] = useState(false);
@@ -63,7 +66,7 @@ export default function AzureScanPage() {
     if (sessionJustEnded(previous, next)) {
       generation.current++;
       setSessionEnded(true);
-      setScanId(null);
+      setInvestigationTarget(null);
       setScan(null);
       setHistory(null);
       setBusy(false);
@@ -229,7 +232,7 @@ export default function AzureScanPage() {
       return;
     }
     generation.current++;
-    setScanId(null);
+    setInvestigationTarget(null);
     setScan(null);
     setSubmitError(null);
     setBusy(true);
@@ -261,7 +264,7 @@ export default function AzureScanPage() {
       if (!response.ok) throw new Error("Scan submission failed.");
       const id = parseScanCreated(await response.json());
       submittedAt.current[id] = Date.now();
-      setScanId(id);
+      setInvestigationTarget({ id, rawInput: normalized });
       setHistoryKey((value) => value + 1);
       setLoginRequired(false);
     } catch {
@@ -274,7 +277,6 @@ export default function AzureScanPage() {
   const presentation = scan ? scanPresentation(scan.scan, waitedSeconds) : null;
   const isDangerous = scan?.scan.verdict === "dangerous" && scan.scan.status === "complete";
   const recentScans = history?.scans ?? [];
-  const selectedHistory = recentScans.find((item) => item.id === scanId);
   const filteredHistory = sortAzureHistory(filterAzureHistory(recentScans, historyQuery, historyFilter), historySort);
   const attentionCount = recentScans.filter((item) => item.status === "complete" &&
     (item.verdict === "dangerous" || item.verdict === "suspicious")).length;
@@ -404,7 +406,7 @@ export default function AzureScanPage() {
               <section id="investigation" aria-labelledby="investigation-heading" aria-live="polite" className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#142238]">
                 <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
                   <h2 id="investigation-heading" className="flex items-center gap-2 text-base font-bold"><FileSearch size={19} className="text-blue-600 dark:text-blue-300" aria-hidden="true" /> Investigation</h2>
-                  {scanId && <button type="button" onClick={() => { setError(null); setRefreshKey((value) => value + 1); }}
+                  {scanId && <button type="button" onClick={() => { setRefreshKey((value) => value + 1); }}
                     className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300 dark:hover:bg-[#203752]">
                     <RefreshCw size={14} aria-hidden="true" /> Check again
                   </button>}
@@ -422,13 +424,15 @@ export default function AzureScanPage() {
                   ) : (
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">Submitted URL</p>
-                      <p className="mt-1 break-all text-sm font-medium">{scan?.scan.raw_input ?? selectedHistory?.raw_input ?? input}</p>
+                      <p className="mt-1 break-all text-sm font-medium">{scan?.scan.raw_input ?? investigationTarget?.rawInput}</p>
+                      {scan && error && <p className="mt-3 text-sm text-amber-900 dark:text-amber-200">Last retrieved result — it may be out of date. Check again to confirm the current status.</p>}
                       {presentation ? (
                         <div className={`mt-4 rounded-lg border p-4 ${isDangerous ? "border-rose-300 bg-rose-50 dark:border-rose-700 dark:bg-[#3d202c]" : "border-blue-200 bg-blue-50 dark:border-[#35587c] dark:bg-[#152c45]"}`}>
                           <p className={`text-lg font-bold ${isDangerous ? "text-rose-800 dark:text-rose-200" : "text-slate-900 dark:text-white"}`}>{presentation.label}</p>
                           <p className="mt-2 text-sm leading-relaxed text-slate-700 dark:text-slate-200">{presentation.description}</p>
                         </div>
-                      ) : <div role="status" className="mt-4 space-y-3"><span className="sr-only">Loading scan status…</span><div aria-hidden="true" className="cbc-skeleton h-16 w-full" /><div aria-hidden="true" className="cbc-skeleton h-4 w-2/3" /></div>}
+                      ) : error ? <p role="status" className="mt-4 text-sm text-slate-700 dark:text-slate-200">Current scan status unavailable. No safety assessment is available here. Check again to retry.</p>
+                        : <div role="status" className="mt-4 space-y-3"><span className="sr-only">Loading scan status…</span><div aria-hidden="true" className="cbc-skeleton h-16 w-full" /><div aria-hidden="true" className="cbc-skeleton h-4 w-2/3" /></div>}
                       {scan?.scan.status === "complete" && scan.scan.ai_explanation && (
                         <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-700">
                           <h3 className="font-semibold">Analysis explanation</h3>
@@ -523,7 +527,7 @@ export default function AzureScanPage() {
                           <td className="block px-0 py-1 capitalize lg:table-cell lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Status</span>{item.status}</td>
                           <td className="block px-0 py-1 lg:table-cell lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Risk</span><span className={item.verdict === "dangerous" && item.status === "complete" ? "font-semibold text-rose-700 dark:text-rose-300" : item.verdict === "suspicious" && item.status === "complete" ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{historyRiskLabel(item)}</span></td>
                           <td className="block px-0 py-1 text-xs lg:table-cell lg:whitespace-nowrap lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Submitted</span>{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3"><button type="button" onClick={() => { submittedAt.current[item.id] ??= Date.parse(item.created_at); setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
+                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3"><button type="button" onClick={() => { submittedAt.current[item.id] ??= Date.parse(item.created_at); setInvestigationTarget({ id: item.id, rawInput: item.raw_input }); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
                             aria-label={"Inspect scan " + item.id}
                             className="rounded-md px-2 py-1 font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300 dark:hover:bg-[#203752]">Inspect</button></td>
                         </tr>

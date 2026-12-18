@@ -20,11 +20,18 @@ for (const path of [
   "/api/azure/scans/", "/azure-old", "/azure/dashboard", "/azure/welcome/extra",
   "/auth/azure/start/extra", "/auth/callback/extra",
   "/api/healthz/extra", "/api/azure/session/extra", "//azure", "/.well-known/security.txt",
+  // Gate 004E step 2: the image optimizer endpoint is not part of the Azure app.
+  "/_next/image", "/_next/image/",
 ]) check("legacy and unknown routes fail closed", path, "deny");
 // A broad extension-based matcher exclusion silently bypasses the proxy and
-// re-exposes old dynamic handlers. Lock down the Next matcher contract too.
+// re-exposes old dynamic handlers. Lock down the Next matcher contract too:
+// only static assets, favicon and liveness skip the proxy; /_next/image must not.
 const proxy = readFileSync(new URL("../../proxy.ts", import.meta.url), "utf8");
-assert.ok(proxy.includes('"/((?!_next/static|_next/image|favicon.ico|api/healthz$).*)"'));
+assert.ok(proxy.includes('"/((?!_next/static|favicon.ico|api/healthz$).*)"'));
+assert.ok(!proxy.includes("_next/image|"), "matcher must not exclude /_next/image");
+// Second layer: Azure-only builds switch the Image Optimization API off (404 in next-server).
+const nextConfig = readFileSync(new URL("../../next.config.ts", import.meta.url), "utf8");
+assert.ok(nextConfig.includes('process.env.CBC_AZURE_ONLY_MODE === "1" ? { images: { unoptimized: true } } : {}'));
 assert.equal(isAzureWebPath("/api/azure/scans"), true);
 assert.equal(isAzureWebPath("/api/azure/scans/not-a-uuid"), false);
-console.log(`Azure-only web routing: ${count + 3} offline assertions passed`);
+console.log(`Azure-only web routing: ${count + 5} offline assertions passed`);

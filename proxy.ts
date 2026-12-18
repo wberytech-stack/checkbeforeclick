@@ -37,6 +37,10 @@ export async function proxy(request: NextRequest) {
   // The legacy Supabase middleware must never intercept their OIDC callback.
   if (isAzureWebPath(pathname)) return NextResponse.next();
 
+  // The matcher no longer excludes /_next/image (Gate 004E step 2), so in Azure-only mode the
+  // allowlist above denies it. Keep the legacy build as before: no Supabase lookup for images.
+  if (pathname.startsWith("/_next/image")) return NextResponse.next();
+
   // Legacy-only dependency: loaded lazily so Azure-only mode never loads it.
   const { createServerClient } = await import("@supabase/ssr")
 
@@ -89,8 +93,9 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Exclude only framework assets and liveness. Extension-based exclusions would
+    // Exclude only static framework assets and liveness. Extension-based exclusions would
     // let a legacy dynamic API route ending in .json/.js bypass Azure-only denial.
-    "/((?!_next/static|_next/image|favicon.ico|api/healthz$).*)",
+    // /_next/image is NOT excluded (Gate 004E step 2): the Azure allowlist must deny it.
+    "/((?!_next/static|favicon.ico|api/healthz$).*)",
   ],
 }

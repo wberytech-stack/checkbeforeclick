@@ -11,7 +11,7 @@ summary: >-
   The session status route now returns, for a live session only, the person's own display name and email, read under
   RLS in the same tenant transaction (no new storage, no migration). The header shows an initials avatar; a click opens
   a menu with name, email, "Signed in with Microsoft" and Sign out. Strict client parsing; malformed bodies never sign
-  anyone out. Draft PR #87 (cutover certificate name) is separate and still awaits the founder.
+  anyone out. PR #87 (cutover certificate name) merged into master as cd9d98b.
 changed_files:
   - "src/server/auth/azureSessionStatusRoute.ts"
   - "src/client/azureSessionUi.ts"

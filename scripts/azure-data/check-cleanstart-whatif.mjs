@@ -306,6 +306,24 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
       "the certificate must be " + cut.customDomainCertificateName + " in " + p.network.environmentName);
   }
 
+  // Gate 020L: the live binding, read from the what-if's `before`, must survive the deployment. Once a managed
+  // certificate is bound outside the template, a deployment with an empty certificate name would set the binding
+  // back to Disabled and stop HTTPS on the domain. Fail closed when `before` is missing.
+  const before = web.before;
+  need(before && typeof before === "object", "the web app Modify has no before state, so the live custom domain binding cannot be checked");
+  const liveDomains = before?.properties?.configuration?.ingress?.customDomains ?? [];
+  need(Array.isArray(liveDomains), "the live custom domain list cannot be read");
+  for (const ld of Array.isArray(liveDomains) ? liveDomains : []) {
+    if (ld?.name !== cut.customDomainName) { problems.push(`the live app has a binding for ${ld?.name ?? "(no name)"} that this deployment would remove`); continue; }
+    if (!ld.certificateId) continue;
+    const liveCert = String(ld.certificateId).split("/").pop();
+    if (cut.customDomainCertificateName === "") {
+      problems.push(`the live app serves ${cut.customDomainName} with certificate ${liveCert}; set cutover.customDomainCertificateName to it in the profile, or this deployment removes the certificate binding`);
+    } else if (lc(ld.certificateId) !== lc(`${ids.newEnvironment}/managedCertificates/${cut.customDomainCertificateName}`)) {
+      problems.push(`this deployment would switch the certificate for ${cut.customDomainName} from ${liveCert} to ${cut.customDomainCertificateName}`);
+    }
+  }
+
   // Property-level allowlist over the what-if delta. NoEffect entries are what-if noise and change nothing.
   need(Array.isArray(web.delta), "the web app Modify has no delta to check");
   const env = envMap((web.after?.properties?.template?.containers ?? [])[0]);

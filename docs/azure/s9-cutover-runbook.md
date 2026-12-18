@@ -37,7 +37,7 @@ Stage S9 of the plan in `docs/azure/gate-008d-cutover-readiness.md` section 6: "
    - whether sign-out should end the Microsoft session;
    - worker throughput (batch size 1);
    - the stage 8 runbook corrections.
-6. **Customer notice.** Existing Supabase accounts are **not** migrated (Gate 008B, founder decision 2026-11-01), so existing users must create new accounts. The founder has decided how to tell them. `docs/azure/FOUNDATION.md` still says users "will be relinked", and that is corrected first.
+6. **Old accounts (settled).** Existing Supabase accounts are **not** migrated (Gate 008B, founder decision 2026-11-01). The founder confirmed on 2026-12-18 that they were demo accounts, so no customer notice is needed. `docs/azure/FOUNDATION.md` section 12 is marked superseded (Gate 020L).
 7. **Authorization.** An authorization record covering the Azure steps below is in effect (merged by the founder, not expired).
 8. **Rollback ready.** Section 6 has been read and its "before" values captured (step 3.2).
 
@@ -74,9 +74,10 @@ Stage S9 of the plan in `docs/azure/gate-008d-cutover-readiness.md` section 6: "
 | --- | --- | --- | --- |
 | 4.1 | **Founder** | DNS: add `TXT asuid.checkbeforeclick.com` = the verification ID (and `asuid.www` if `www` is served) | The TXT records resolve publicly |
 | 4.2 | **Founder** (Entra, outside any record) | External ID tenant `af19f0c2-1c22-44d5-8b17-4b5f6af16b05`, app `cbc-azweb-staging` (client `a92a9678-07a2-427e-8c42-21c1b82445cc`), Authentication: **add** the Web redirect URI `https://checkbeforeclick.com/auth/callback`. Keep the default-domain URI until step 5 passes | Both URIs are listed |
-| 4.3 | **Founder** deploys (section 20); agent runs the what-if and guard if the record permits | With G1 and G2 fixed: what-if of `azure-only-web.bicep` with the custom domain (and managed certificate), `publicOrigin=https://checkbeforeclick.com`, and the `minReplicas` the founder chose (decision P8: 1 at cutover). The cutover guard accepts; the founder reads the diff; the founder runs `az deployment group create` | The deployment succeeds; the what-if showed only the expected `Modify` and `Create` |
+| 4.3 | **Founder** deploys (section 20); agent runs the what-if and guard if the record permits | With G1 and G2 fixed: what-if of `azure-only-web.bicep` with the custom domain (and managed certificate), `publicOrigin=https://checkbeforeclick.com`, and the `minReplicas` the founder chose (decision P8: 1 at cutover). The cutover guard (`check-cleanstart-whatif.mjs --component web-cutover`) accepts; the founder reads the diff; the founder runs `az deployment group create` | The deployment succeeds; the what-if showed only the expected `Modify` and `Create` |
 | 4.4 | **Founder** | DNS: point `checkbeforeclick.com` at the environment's static IP (A record), and `www` (CNAME) at the app's FQDN, if served | Public resolvers return the new values |
 | 4.5 | Agent or founder, read-only | Certificate status: `az containerapp hostname list -g rg-cbc-prod-canadacentral-001 -n ca-cbc-azweb-cc-001` | The binding shows `SniEnabled` with a certificate |
+| 4.6 | Agent drafts, **founder** merges | A draft PR sets `cutover.customDomainCertificateName` in `infra/azure/cleanstart/cutover-profile.json` to the certificate name from step 4.5 (the last part of its `certificateId`). **No web deployment from the template until it is merged.** A deployment with an empty name would set the binding back to `Disabled` and stop HTTPS on the domain; the cutover guard refuses it (Gate 020L) | The PR is merged; a later what-if keeps the `SniEnabled` binding |
 
 **Between 4.3 and 4.4, sign-in only works on the new domain.** The app builds `redirect_uri` only from `CBC_AZURE_PUBLIC_ORIGIN` (Gate 008C), so a sign-in started on the default domain returns to `checkbeforeclick.com`, which still resolves to Vercel until 4.4. Keep this window short, or run 4.3 and 4.4 back to back.
 

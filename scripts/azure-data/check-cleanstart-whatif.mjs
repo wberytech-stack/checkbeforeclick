@@ -18,6 +18,9 @@
 //   --component web-cutover (Gate 020F, S9 runbook step 4.3): a what-if of azure-only-web.bicep that MODIFIES the existing web
 //   app for the custom domain. Expectations come from the profile's `cutover` section (origin, hostname, certificate
 //   name, minReplicas); needs --enabled true, --image-digest and, for real what-if output, --compiled-template.
+//   --component web-rollback (Gate 020K, S9 runbook section 6): a what-if of azure-only-web.bicep that MODIFIES the
+//   existing web app back to the profile's `web` section: the default-domain origin, its minReplicas and no custom
+//   domain binding. Needs --enabled true, --image-digest and, for real what-if output, --compiled-template.
 //   --component worker-image-update (Gate 020H): a what-if of azure-url-worker-job.bicep that MODIFIES only the image
 //   of the existing, already activated worker job. Needs --enabled true, --image-digest (the new worker digest) and,
 //   for real what-if output, --compiled-template; refuses --principal-id and schema/live-target evidence.
@@ -303,6 +306,24 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
       "the certificate must be " + cut.customDomainCertificateName + " in " + p.network.environmentName);
   }
 
+  // Gate 020L: the live binding, read from the what-if's `before`, must survive the deployment. Once a managed
+  // certificate is bound outside the template, a deployment with an empty certificate name would set the binding
+  // back to Disabled and stop HTTPS on the domain. Fail closed when `before` is missing.
+  const before = web.before;
+  need(before && typeof before === "object", "the web app Modify has no before state, so the live custom domain binding cannot be checked");
+  const liveDomains = before?.properties?.configuration?.ingress?.customDomains ?? [];
+  need(Array.isArray(liveDomains), "the live custom domain list cannot be read");
+  for (const ld of Array.isArray(liveDomains) ? liveDomains : []) {
+    if (ld?.name !== cut.customDomainName) { problems.push(`the live app has a binding for ${ld?.name ?? "(no name)"} that this deployment would remove`); continue; }
+    if (!ld.certificateId) continue;
+    const liveCert = String(ld.certificateId).split("/").pop();
+    if (cut.customDomainCertificateName === "") {
+      problems.push(`the live app serves ${cut.customDomainName} with certificate ${liveCert}; set cutover.customDomainCertificateName to it in the profile, or this deployment removes the certificate binding`);
+    } else if (lc(ld.certificateId) !== lc(`${ids.newEnvironment}/managedCertificates/${cut.customDomainCertificateName}`)) {
+      problems.push(`this deployment would switch the certificate for ${cut.customDomainName} from ${liveCert} to ${cut.customDomainCertificateName}`);
+    }
+  }
+
   // Property-level allowlist over the what-if delta. NoEffect entries are what-if noise and change nothing.
   need(Array.isArray(web.delta), "the web app Modify has no delta to check");
   const env = envMap((web.after?.properties?.template?.containers ?? [])[0]);
@@ -318,6 +339,58 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
   };
   for (const leaf of flattenDelta(web.delta)) need(allowed(leaf.path, leaf.type), `property change not allowed in the cutover: ${leaf.type ?? "?"} ${leaf.path}`);
   need(env.get("CBC_AZURE_PUBLIC_ORIGIN")?.value === cut.publicOrigin, "the predicted public origin must be " + cut.publicOrigin);
+  return problems;
+}
+
+// ------------------------------------------------------------------------------- web rollback (Gate 020K)
+// The only accepted what-if for undoing the cutover: ONE Modify of the existing web app that returns it to the profile's
+// `web` section (default-domain origin and its minReplicas) and removes the custom domain binding. The predicted app
+// must pass every original web-app invariant; the web identity must be present and unchanged; nothing is created,
+// deleted or changed elsewhere. The delta may change only the origin value, minReplicas, the image digest, and remove
+// the custom domain binding. The managed certificate is an environment resource and is not touched.
+export function checkWebRollback(p, result, { enabled, imageDigest, compiledOk }) {
+  const problems = [];
+  const need = (cond, msg) => { if (!cond) problems.push(msg); };
+  need(enabled === true, "web-rollback is only defined with --enabled true");
+  need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required");
+  updateEnvelopeProblems(result, need);
+
+  const ids = expectedIds(p);
+  const changes = Array.isArray(result?.changes) ? result.changes : [];
+  const seen = new Set();
+  let web = null, identity = null;
+  for (const c of changes) {
+    const id = c?.resourceId;
+    need(!seen.has(lc(id)), `duplicate change for one resource ID: ${id}`);
+    seen.add(lc(id));
+    need(typeof id === "string" && lc(id).startsWith(lc(ids.rg) + "/"), `change outside ${p.resourceGroup}: ${id ?? "(no id)"}`);
+    if (lc(id) === lc(ids.webApp)) { web = c; continue; }
+    if (lc(id) === lc(ids.webIdentity)) identity = c;
+    need(["NoChange", "Ignore"].includes(c?.changeType), `${c?.changeType ?? "unknown"} is not allowed in the rollback (only a Modify of ${p.web.webAppName}): ${id}`);
+  }
+  need(identity && ["NoChange", "Ignore"].includes(identity.changeType), "the web identity " + p.web.webIdentityName + " must be present and unchanged");
+  need(web?.changeType === "Modify", `the web app ${p.web.webAppName} must be a Modify of the existing app, found ${web?.changeType ?? "no entry for it"}`);
+  if (web?.changeType !== "Modify") return problems;
+
+  // Every invariant of the original default-domain deployment, unchanged.
+  problems.push(...checkWebApp(p, ids, web.after, imageDigest, compiledOk));
+  const domains = web.after?.properties?.configuration?.ingress?.customDomains;
+  need(domains === undefined || domains === null || (Array.isArray(domains) && domains.length === 0), "after the rollback the web app must have no custom domain binding");
+
+  need(Array.isArray(web.delta), "the web app Modify has no delta to check");
+  const envNames = ((web.after?.properties?.template?.containers ?? [])[0]?.env ?? []).map((e) => e?.name);
+  const env = envMap((web.after?.properties?.template?.containers ?? [])[0]);
+  const allowed = (path, type) => {
+    if (type === "NoEffect") return true;
+    if (path === "properties.template.scale.minReplicas") return type === "Modify";
+    if (path === "properties.template.containers.0.image") return type === "Modify";
+    const m = /^properties\.template\.containers\.0\.env\.(\d+)\.value$/.exec(path);
+    if (m) return type === "Modify" && envNames[Number(m[1])] === "CBC_AZURE_PUBLIC_ORIGIN";
+    if (/^properties\.configuration\.ingress\.customDomains(?:\.\d+)?(?:\.(?:name|bindingType|certificateId))?$/.test(path)) return ["Delete", "Modify"].includes(type);
+    return false;
+  };
+  for (const leaf of flattenDelta(web.delta)) need(allowed(leaf.path, leaf.type), `property change not allowed in the rollback: ${leaf.type ?? "?"} ${leaf.path}`);
+  need(env.get("CBC_AZURE_PUBLIC_ORIGIN")?.value === p.web.publicOrigin, "the predicted public origin must be the default domain " + p.web.publicOrigin);
   return problems;
 }
 
@@ -379,6 +452,19 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     if (principalId !== undefined && principalId !== null) problems.push("--principal-id is not used by web-cutover (no role assignment may change)");
     if (problems.length) return { problems, summary: [] };
     return { problems: checkWebCutover(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
+  }
+  if (component === "web-rollback") {
+    const problems = validateProfile(p, { requireComplete: true });
+    let compiledOk = false;
+    if (compiledTemplate !== undefined) {
+      const cp = checkCompiledWebApp(compiledTemplate);
+      for (const x of cp) problems.push("compiled template: " + x);
+      compiledOk = cp.length === 0;
+    }
+    if (principalId !== undefined && principalId !== null) problems.push("--principal-id is not used by web-rollback (no role assignment may change)");
+    if (schemaEvidence !== undefined || liveTarget !== undefined) problems.push("schema and live-target evidence are not used by web-rollback");
+    if (problems.length) return { problems, summary: [] };
+    return { problems: checkWebRollback(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
   }
   if (component === "worker-image-update") {
     const problems = validateProfile(p, { requireComplete: true });
@@ -782,7 +868,7 @@ if (isMain(import.meta.url)) {
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|web-cutover|worker|worker-image-update|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|web-cutover|web-rollback|worker|worker-image-update|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),

@@ -2,62 +2,47 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020J (state.yaml after the #59 merge)"
-branch: "gate-020j-state-after-59"
-base_commit: "9710db2"   # master after #77
-head_commit: "9710db2"   # this gate's single commit sits on top, so status stays in_progress
+gate: "020K and 020L (cutover what-if guard: rollback mode; keep the certificate binding)"
+branch: "gate-020l-keep-certificate-binding"   # Gate 020K is on gate-020k-web-rollback-guard (PR #84)
+base_commit: "49b1383"   # master after #82
+head_commit: "49b1383"   # this gate's commit sits on top, so status stays in_progress
 date: "2026-12-18"
 summary: >-
-  2026-12-18, founder approvals in the founder's own words: merge #80 and #81 into gate-008b, close #58, then merge #59
-  (acknowledging Vercel) and #77 into master with --admin past the one-approval ruleset. All done; <M> = 0645f0e (the #59
-  merge). Redeploy checks rerun at <M> in a clean worktree: pass. state-reconcile then failed on both master pushes because
-  state.yaml recorded gate-008b at 1850627, not the merged head abd5e5f; Gate 020J ("Yes, fix the state file") corrects it.
+  2026-12-18, the founder said "Yes, fix both gaps" for the two gaps found while preparing the S9 cutover. Gate 020K adds
+  --component web-rollback so the runbook's rollback deployment is guarded. Gate 020L makes --component web-cutover read the
+  what-if before state and refuse a deployment that would drop a live certificate binding, adds runbook step 4.6, and settles
+  entry criterion 6 (the founder said the old accounts were demo). Offline only; nothing was run against Azure.
 changed_files:
-  - ".agents/state.yaml: gate-008b moved to merged_branches_on_master by the reconciler (head abd5e5f, merge 0645f0e); #58 close; merged PRs #72, #59, #77; blockers azure-code-not-on-master and s9-cutover-gaps updated"
-  - ".agents/claude-handoff.yaml (this file)"
-  - "docs/gates/gate-020j-state-after-59.md"
+  - "020K: scripts/azure-data/check-cleanstart-whatif.mjs, scripts/azure-data/test-cleanstart-whatif.mjs, docs/azure/s9-cutover-runbook.md (section 6), docs/gates/gate-020k-web-rollback-guard.md"
+  - "020L: scripts/azure-data/check-cleanstart-whatif.mjs, scripts/azure-data/test-cleanstart-whatif.mjs, docs/azure/s9-cutover-runbook.md (criterion 6, steps 4.3 and 4.6), docs/azure/FOUNDATION.md (section 12), docs/gates/gate-020l-keep-certificate-binding.md, .agents/claude-handoff.yaml (this file)"
 commands_run:
-  - "gh pr ready 80/81 && gh pr merge 80/81 --merge --match-head-commit <head> (into gate-008b)"
-  - "gh pr close 58 --comment 'Superseded by #59: ...'"
-  - "gh pr ready 59 && gh pr merge 59 --merge --admin --match-head-commit abd5e5f...; gh pr ready 77 && gh pr merge 77 --merge --admin --match-head-commit fb51a84..."
-  - "git worktree add --detach <scratchpad>/wt-M 0645f0e; npm ci --ignore-scripts; 52 offline CI commands; eslint; CBC_AZURE_ONLY_MODE=1 npm run build; az bicep build/lint (offline); --compiled-drift; validate-compiled-iac; standalone probes on 127.0.0.1:3919 (stopped)"
-  - "gh api deployments / gh run list / gh run view --log-failed (read-only)"
-  - "node scripts/state-reconcile/cli.ts --check / --write; test-reconcile.ts; test-orchestrator.ts"
+  - "git worktree add -b gate-020k-web-rollback-guard / gate-020l-keep-certificate-binding from origin/master 49b1383"
+  - "node scripts/azure-data/test-cleanstart-whatif.mjs; test-schema-evidence.mjs; test-cleanstart-deployment-contract.mjs; test-worker-job-iac.mjs"
+  - "git push -u origin <gate branch>; gh api repos/.../pulls (draft PRs into master)"
 validation:
   results:
-    - "Merges into gate-008b: #80 85b7805, #81 abd5e5f; #58 closed"
-    - "Merges into master: #59 0645f0e (= <M>, parents 89ac59d abd5e5f), #77 9710db2"
-    - "At <M>: next 16.4.6; 51/52 offline CI commands pass (test-worker-job-iac fails only from CRLF on Windows; passes with LF); lint 11 errors/4 warnings (pre-existing); Azure-only build passes first run; bicep build and lint clean; compiled drift OK; compiled web and worker contracts pass; probes unchanged"
-    - "Vercel: 0645f0e and 9710db2 got Preview deployments only; latest Production is still c8c4d6b (2026-10-29)"
-    - "state-reconcile --check: consistent; test-reconcile 22/0; test-orchestrator 21/0"
+    - "020K branch: what-if guard 355 passed, 0 failed (master 314); schema evidence 40/0; deployment contracts pass; worker IaC 44 checks pass"
+    - "020L branch: what-if guard 323 passed, 0 failed; the same tests on master's guard give 318/5 (L03-L07), confirming the gap"
   not_exercised:
-    - "Docker image builds (local engine returns 500)"
-    - "state-reconcile in CI on this branch (runs on push to master)"
-    - "Any Azure what-if, build or deployment (founder-only)"
+    - "Any Azure what-if, build or deployment (founder-only); the real what-if shapes of the rollback and of before on a Modify"
+    - "CI on the combined result (tested locally only: 364 passed, 0 failed)"
 git_status_short: ""
-git_diff_stat: ".agents/state.yaml, .agents/claude-handoff.yaml, docs/gates/gate-020j-state-after-59.md"
+git_diff_stat: "see each PR"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["b168d0e", "this follow-up commit (PR number)"]
-  pushed_branches: ["gate-020j-state-after-59"]
+  local_commits: ["737628a (020K)", "325ccbe (020L)", "this follow-up commit (020L)"]
+  pushed_branches: ["gate-020k-web-rollback-guard", "gate-020l-keep-certificate-binding"]
   draft_prs:
-    - {number: "82", base: "master", is_draft: true}
-  founder_instructed_actions:
-    - "PRs #80, #81 merged into gate-008b: 85b7805, abd5e5f (2026-12-18)"
-    - "PR #58 closed as superseded by #59 (2026-12-18)"
-    - "PR #59 merged into master with --admin: 0645f0e (2026-12-18, approval acknowledged Vercel)"
-    - "PR #77 merged into master with --admin: 9710db2 (2026-12-18)"
+    - {number: "84", base: "master", is_draft: true}
+    - {number: "85", base: "master", is_draft: true}
+  founder_instructed_actions: []
 founder_only_actions_requested:
-  - "Merge this Gate 020J draft PR into master (acknowledging Vercel; the ruleset needs 1 approval or --admin)"
-  - "Build both images at 0645f0e (020G plan step 11) and record the digests; then the S9 runbook steps"
-  - "Decide PR #62 (still open into gate-008b, which is now merged into master)"
+  - "Review and merge PR #84 (020K) and PR #85 (020L) into master, acknowledging Vercel; rerun the what-if guard tests on master after the second merge"
+  - "Read-only: compare the go-day step 4.3 deployment parameters with the live deployment cbc-azweb-stg-33f2988 (az deployment group show ... --query properties.parameters)"
+  - "Decide PR #62 (still open)"
 review_changes: []
 deferred_review_items: []
-state_yaml_discrepancies:
-  - "gate-008b-azure-oidc-foundation recorded at 1850627 while #59 merged head abd5e5f: corrected in this gate"
+state_yaml_discrepancies: []
 could_not_do:
-  - "Docker image verification (local engine unavailable)"
+  - "Any check of DNS or the live app from this environment (its network blocks them)"
 risks_or_findings:
-  - ".dockerignore does not exclude .azure-worker-dist/: build from a clean checkout"
-  - "S9 runbook does not cite --component web-cutover / worker-image-update yet"
-  - "eslint-config-next is 16.4.1 while next is 16.4.6 (lint unchanged)"
-decision_needed_from_founder: "See the numbered list in the checkpoint report."
+  - "After a rollback the managed certificate stays in the environment unbound and cannot renew; deleting it is a separate founder decision"

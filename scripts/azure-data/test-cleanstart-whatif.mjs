@@ -642,12 +642,12 @@ for (const [name, edit] of [
     { path: "properties.template.scale.minReplicas", propertyChangeType: "Modify", before: 0, after: 1 },
     { path: "properties.latestRevisionName", propertyChangeType: "NoEffect" },
   ];
-  const cutWhatIf = (certName = "") => ({
+  const cutWhatIf = (certName = "", before = webAfter()) => ({
     status: "Succeeded", error: null, potentialChanges: [], diagnostics: [],
     changes: [
       { resourceId: ids.webIdentity, changeType: "NoChange" },
       ...GUIDS.map((g) => ({ resourceId: `${ids.registry}/providers/Microsoft.Authorization/roleAssignments/${g}`, changeType: "NoChange" })),
-      { resourceId: ids.webApp, changeType: "Modify", after: cutAfter(certName), delta: cutDelta() },
+      { resourceId: ids.webApp, changeType: "Modify", before, after: cutAfter(certName), delta: cutDelta() },
       { resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001`, changeType: "Ignore" },
     ],
   });
@@ -655,7 +655,7 @@ for (const [name, edit] of [
   const ok = crun(cutWhatIf());
   check("C02 cutover what-if (Disabled binding, new origin, minReplicas 1, new digest) is accepted", ok.length === 0, ok.join("; "));
   const withCert = clone(cp); withCert.cutover.customDomainCertificateName = "mc-cae-cbc-azweb-c-checkbeforeclick-1234";
-  const ok2 = crun(mutate(() => cutWhatIf(withCert.cutover.customDomainCertificateName), (w) => {
+  const ok2 = crun(mutate(() => cutWhatIf(withCert.cutover.customDomainCertificateName, cutAfter("")), (w) => {
     w.changes[5].delta = [{ path: "properties.configuration.ingress.customDomains", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [{ path: "bindingType", propertyChangeType: "Modify" }, { path: "certificateId", propertyChangeType: "Create" }] }] }];
   }), withCert);
   check("C03 later redeploy that restates the SniEnabled binding is accepted", ok2.length === 0, ok2.join("; "));
@@ -707,6 +707,56 @@ for (const [name, edit] of [
     check(name + " -> refused", validateProfile(x, { requireComplete: true }).length > 0);
   }
 }
+// ---------------------------------------------------------------- Gate 020L: a later cutover deploy keeps the certificate binding
+{
+  const cp = clone(p);
+  cp.cutover = { customDomainName: "checkbeforeclick.com", publicOrigin: "https://checkbeforeclick.com", customDomainCertificateName: "", minReplicas: 1 };
+  const NEW = "b".repeat(64);
+  const CERT = "mc-cae-cbc-azweb-c-checkbeforeclick-1234";
+  const certId = (n) => `${ids.newEnvironment}/managedCertificates/${n}`;
+  const state = (binding) => {
+    const a = webAfter();
+    a.properties.template.containers[0].image = `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${NEW}`;
+    a.properties.template.containers[0].env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = cp.cutover.publicOrigin;
+    a.properties.template.scale.minReplicas = 1;
+    a.properties.configuration.ingress.customDomains = binding === undefined ? undefined : [binding];
+    return a;
+  };
+  const sni = (n = CERT) => ({ name: "checkbeforeclick.com", bindingType: "SniEnabled", certificateId: certId(n) });
+  const dis = { name: "checkbeforeclick.com", bindingType: "Disabled" };
+  const imageDelta = () => [{ path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [{ path: "image", propertyChangeType: "Modify" }] }] }];
+  const redeploy = (before, after, delta = imageDelta()) => ({
+    status: "Succeeded", error: null, potentialChanges: [], diagnostics: [],
+    changes: [
+      { resourceId: ids.webIdentity, changeType: "NoChange" },
+      ...GUIDS.map((g) => ({ resourceId: `${ids.registry}/providers/Microsoft.Authorization/roleAssignments/${g}`, changeType: "NoChange" })),
+      { resourceId: ids.webApp, changeType: "Modify", before, after, delta },
+    ],
+  });
+  const withCert = clone(cp); withCert.cutover.customDomainCertificateName = CERT;
+  const lrun = (w, prof) => checkWhatIf(prof, w, { component: "web-cutover", enabled: true, imageDigest: NEW, now: EV_NOW }).problems;
+  const has = (probs, re) => probs.some((x) => re.test(x));
+
+  const ok1 = lrun(redeploy(state(sni()), state(sni())), withCert);
+  check("L01 a later image-only redeploy with the certificate named keeps the SniEnabled binding and is accepted", ok1.length === 0, ok1.join("; "));
+  const ok2 = lrun(redeploy(state(dis), state(dis)), cp);
+  check("L02 a redeploy while the binding is still Disabled, with no certificate named, is accepted", ok2.length === 0, ok2.join("; "));
+  const l03 = lrun(redeploy(state(sni()), state(dis), [{ path: "properties.configuration.ingress.customDomains", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [{ path: "bindingType", propertyChangeType: "Modify" }] }] }]), cp);
+  check("L03 live SniEnabled binding and no certificate in the profile -> refused, naming the certificate to set", has(l03, /set cutover\.customDomainCertificateName to it/) && l03.some((x) => x.includes(CERT)), l03.join("; "));
+  const l04 = lrun(redeploy(state(sni()), state(sni("mc-other"))), { ...clone(cp), cutover: { ...cp.cutover, customDomainCertificateName: "mc-other" } });
+  check("L04 a profile that names a different certificate than the live one -> refused", has(l04, /would switch the certificate/), l04.join("; "));
+  const l05 = lrun(mutate(() => redeploy(state(sni()), state(sni())), (w) => { delete w.changes[5].before; }), withCert);
+  check("L05 no before state on the Modify -> refused (fail closed)", has(l05, /no before state/), l05.join("; "));
+  const l06 = lrun(mutate(() => redeploy(state(sni()), state(sni())), (w) => { w.changes[5].before.properties.configuration.ingress.customDomains.push({ name: "www.checkbeforeclick.com", bindingType: "Disabled" }); }), withCert);
+  check("L06 a live binding for another hostname that the deployment would remove -> refused", has(l06, /binding for www\.checkbeforeclick\.com/), l06.join("; "));
+  const l07 = lrun(mutate(() => redeploy(state(sni()), state(sni())), (w) => { w.changes[5].before.properties.configuration.ingress.customDomains = "x"; }), withCert);
+  check("L07 an unreadable live binding list -> refused", has(l07, /cannot be read/), l07.join("; "));
+  const l08 = lrun(redeploy(state(sni()), state(sni())), cp);
+  check("L08 the same live certificate with no name in the profile -> refused even if the after shape matched", l08.length > 0, l08.join("; "));
+  const ok9 = lrun(redeploy(state(sni().certificateId ? { ...sni(), certificateId: certId(CERT).toUpperCase() } : sni()), state(sni())), withCert);
+  check("L09 certificate IDs compare case-insensitively", ok9.length === 0, ok9.join("; "));
+}
+
 // ---------------------------------------------------------------- Gate 020H: worker image update (gap G4)
 {
   const NEW = "d".repeat(64);
@@ -788,6 +838,95 @@ for (const [name, edit] of [
   check("U47 the plain worker component still refuses the image-update Modify",
     checkWhatIf(p, updWhatIf(), { component: "worker", enabled: true, imageDigest: NEW, principalId: WORKER_PID, schemaEvidence: EVIDENCE, liveTarget: liveTargetFor(EVIDENCE, WORKER_PID), now: EV_NOW }).problems.length > 0);
   check("U48 web-cutover refuses the worker image update", checkWhatIf(p, updWhatIf(), { component: "web-cutover", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+}
+// ---------------------------------------------------------------- Gate 020K: web rollback (S9 runbook section 6)
+{
+  const NEW = "b".repeat(64);
+  const CERT = `${ids.newEnvironment}/managedCertificates/mc-cae-cbc-azweb-c-checkbeforeclick-1234`;
+  const rbAfter = () => {
+    const a = webAfter();
+    a.properties.template.containers[0].image = `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${NEW}`;
+    a.properties.configuration.ingress.customDomains = [];
+    return a;
+  };
+  const rbBefore = () => {
+    const b = rbAfter();
+    b.properties.template.containers[0].env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = "https://checkbeforeclick.com";
+    b.properties.template.scale.minReplicas = 1;
+    b.properties.configuration.ingress.customDomains = [{ name: "checkbeforeclick.com", bindingType: "SniEnabled", certificateId: CERT }];
+    return b;
+  };
+  const originIndex = webAfter().properties.template.containers[0].env.findIndex((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN");
+  const rbDelta = () => [
+    { path: "properties.configuration.ingress.customDomains", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Delete" }] },
+    { path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [
+      { path: "env", propertyChangeType: "Array", children: [{ path: String(originIndex), propertyChangeType: "Modify", children: [{ path: "value", propertyChangeType: "Modify" }] }] },
+    ] }] },
+    { path: "properties.template.scale.minReplicas", propertyChangeType: "Modify", before: 1, after: 0 },
+    { path: "properties.latestRevisionName", propertyChangeType: "NoEffect" },
+  ];
+  const rbWhatIf = () => ({
+    status: "Succeeded", error: null, potentialChanges: [], diagnostics: [],
+    changes: [
+      { resourceId: ids.webIdentity, changeType: "NoChange" },
+      ...GUIDS.map((g) => ({ resourceId: `${ids.registry}/providers/Microsoft.Authorization/roleAssignments/${g}`, changeType: "NoChange" })),
+      { resourceId: ids.webApp, changeType: "Modify", before: rbBefore(), after: rbAfter(), delta: rbDelta() },
+      { resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001`, changeType: "Ignore" },
+    ],
+  });
+  const rrun = (w, opts = {}) => checkWhatIf(p, w, { component: "web-rollback", enabled: true, imageDigest: NEW, now: EV_NOW, ...opts }).problems;
+  const ok = rrun(rbWhatIf());
+  check("K01 rollback what-if (default origin, minReplicas 0, binding removed, same digest) is accepted", ok.length === 0, ok.join("; "));
+  const okNoList = rrun(mutate(rbWhatIf, (w) => { delete w.changes[5].after.properties.configuration.ingress.customDomains; w.changes[5].delta[0] = { path: "properties.configuration.ingress.customDomains", propertyChangeType: "Delete" }; }));
+  check("K02 rollback that drops the customDomains list entirely is accepted", okNoList.length === 0, okNoList.join("; "));
+  const okImg = rrun(mutate(rbWhatIf, (w) => { w.changes[5].delta[1].children[0].children.push({ path: "image", propertyChangeType: "Modify" }); }));
+  check("K03 rollback that also returns to an earlier approved image is accepted", okImg.length === 0, okImg.join("; "));
+  const web = (w) => w.changes.find((c) => c.resourceId === ids.webApp);
+  const negatives = [
+    ["K10 the web app is created instead of modified", (w) => { web(w).changeType = "Create"; }],
+    ["K11 the web app is deleted", (w) => { web(w).changeType = "Delete"; delete web(w).after; }],
+    ["K12 a new role assignment rides along", (w) => { w.changes.push(role(ids.registry, ROLE.acrPull, 0)); w.changes[1].resourceId += "x"; }],
+    ["K13 the web identity is modified", (w) => { w.changes[0].changeType = "Modify"; }],
+    ["K14 the web identity is missing", (w) => { w.changes.shift(); }],
+    ["K15 another resource is modified", (w) => { w.changes.push({ resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001x`, changeType: "Modify" }); }],
+    ["K16 origin stays on the custom domain", (w) => { web(w).after.properties.template.containers[0].env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = "https://checkbeforeclick.com"; }],
+    ["K17 origin moves somewhere else", (w) => { web(w).after.properties.template.containers[0].env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = "https://evil.example"; }],
+    ["K18 minReplicas stays 1", (w) => { web(w).after.properties.template.scale.minReplicas = 1; }],
+    ["K19 image is not the approved digest", (w) => { web(w).after.properties.template.containers[0].image = `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${"c".repeat(64)}`; }],
+    ["K20 the custom domain binding is kept", (w) => { web(w).after.properties.configuration.ingress.customDomains = [{ name: "checkbeforeclick.com", bindingType: "Disabled" }]; }],
+    ["K21 another custom domain is added", (w) => { web(w).after.properties.configuration.ingress.customDomains = [{ name: "www.checkbeforeclick.com", bindingType: "Disabled" }]; }],
+    ["K22 delta creates a custom domain", (w) => { web(w).delta[0].children[0].propertyChangeType = "Create"; }],
+    ["K23 delta changes an environment variable other than the origin", (w) => { web(w).delta[1].children[0].children[0].children[0].path = "3"; }],
+    ["K24 delta changes the identity block", (w) => { web(w).delta.push({ path: "identity.userAssignedIdentities", propertyChangeType: "Modify" }); }],
+    ["K25 delta changes ingress.allowInsecure", (w) => { web(w).delta.push({ path: "properties.configuration.ingress.allowInsecure", propertyChangeType: "Modify" }); }],
+    ["K26 delta changes the secrets", (w) => { web(w).delta.push({ path: "properties.configuration.secrets", propertyChangeType: "Modify" }); }],
+    ["K27 delta replaces the whole container", (w) => { web(w).delta[1] = { path: "properties.template.containers", propertyChangeType: "Modify" }; }],
+    ["K28 delta raises maxReplicas", (w) => { web(w).delta.push({ path: "properties.template.scale.maxReplicas", propertyChangeType: "Modify" }); }],
+    ["K29 no delta at all", (w) => { delete web(w).delta; }],
+    ["K30 web app moved to the existing environment", (w) => { web(w).after.properties.managedEnvironmentId = ids.existingEnvironment; }],
+    ["K31 insecure ingress", (w) => { web(w).after.properties.configuration.ingress.allowInsecure = true; }],
+    ["K32 a legacy variable added", (w) => { web(w).after.properties.template.containers[0].env.push({ name: "SUPABASE_SERVICE_ROLE_KEY", value: "x" }); }],
+    ["K33 what-if not succeeded", (w) => { w.status = "Failed"; }],
+    ["K34 a warning diagnostic", (w) => { w.diagnostics.push({ level: "Warning", code: "X" }); }],
+    ["K35 potential changes it could not evaluate", (w) => { w.potentialChanges.push({ resourceId: ids.webApp }); }],
+    ["K36 duplicate entry for the web app", (w) => { w.changes.push(clone(web(w))); }],
+    ["K37 change outside the resource group", (w) => { w.changes.push({ resourceId: "/subscriptions/x/resourceGroups/other/providers/Microsoft.App/containerApps/a", changeType: "NoChange" }); }],
+    ["K38 the managed certificate is deleted", (w) => { w.changes.push({ resourceId: CERT, changeType: "Delete" }); }],
+  ];
+  for (const [name, edit] of negatives) {
+    let problems = [], threw = null;
+    try { problems = rrun(mutate(rbWhatIf, edit)); } catch (e) { threw = e; }
+    check(name + " -> refused", threw === null && problems.length > 0, threw ? "test threw: " + threw.message : "");
+  }
+  check("K40 refused without an image digest", rrun(rbWhatIf(), { imageDigest: undefined }).length > 0);
+  check("K41 refused with --enabled false", rrun(rbWhatIf(), { enabled: false }).length > 0);
+  check("K42 refused with a principal ID (no role assignment may change)", rrun(rbWhatIf(), { principalId: WORKER_PID }).length > 0);
+  check("K43 refused with schema evidence", rrun(rbWhatIf(), { schemaEvidence: EVIDENCE }).length > 0);
+  check("K44 refused with an incomplete profile", checkWhatIf(placeholderProfile, rbWhatIf(), { component: "web-rollback", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+  check("K45 refused with a broken compiled template", rrun(rbWhatIf(), { compiledTemplate: cweb((t) => { capp(t).configuration.secrets[0].name = "other"; }) }).length > 0);
+  check("K46 the plain web component refuses the rollback Modify", checkWhatIf(p, rbWhatIf(), { component: "web", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+  check("K47 web-cutover refuses the rollback", checkWhatIf({ ...clone(p), cutover: { customDomainName: "checkbeforeclick.com", publicOrigin: "https://checkbeforeclick.com", customDomainCertificateName: "", minReplicas: 1 } }, rbWhatIf(), { component: "web-cutover", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+  check("K48 web-rollback refuses the worker image update shape", rrun({ status: "Succeeded", error: null, potentialChanges: [], diagnostics: [], changes: [{ resourceId: ids.workerJob, changeType: "Modify" }] }).length > 0);
 }
 console.log(`\n=== Gate 008D clean-start what-if guard: ${passed} passed, ${failed} failed ===`);
 process.exitCode = failed ? 1 : 0;

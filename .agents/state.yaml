@@ -17,7 +17,7 @@
 
 schema_version: 4
 project: cbc
-snapshot_date: 2026-12-17 # Gate 020D: re-verified against origin/master at 5fe83b0
+snapshot_date: 2026-12-18 # Gate 020P: S9 cutover recorded; re-verified against origin/master at bb2c7b2
 
 repository:
   remote: github.com/wberytech-stack/checkbeforeclick
@@ -724,6 +724,10 @@ gates:
       Docs-only reconciliation of this file with origin/master at 5fe83b0 (founder-scoped 2026-12-17: keep schema_version 4; list only gate branches; run a read-only Dependabot alert count). The state-reconcile workflow runs its check on every merge, but its PR job needs the founder-only variable CBC_STATE_RECONCILE_PR and the reconciler never adds new merges, so the 13 merges after PR #42 were added by hand.
     evidence: [{type: gate_doc, ref: docs/gates/gate-020d-state-reconciliation.md}, {type: file, ref: ".github/workflows/state-reconcile.yml"}, {type: file, ref: "scripts/state-reconcile/reconcile.ts:143"}]
     verified_at: 2026-12-17
+  "020M": {status: merged, merge_commit: "79a88f1", pr: 86, date: 2026-12-18, note: "web-cutover and web-rollback accept the real what-if shape of a web Modify; --principal-id required for role-assignment principalId Modifies", evidence: [{type: gate_doc, ref: docs/gates/gate-020m-cutover-whatif-shape.md}]}
+  "020N": {status: merged, merge_commit: "cd9d98b", pr: 87, date: 2026-12-18, note: "S9 cutover log; cutover.customDomainCertificateName = mc-cae-cbc-azweb--checkbeforeclick-3119 (runbook step 4.6)", evidence: [{type: gate_doc, ref: docs/gates/gate-020n-cutover-certificate.md}]}
+  "020O": {status: merged_and_deployed, merge_commit: "bb2c7b2", pr: 88, date: 2026-12-18, note: "account menu (initials avatar; name and email in a menu); image aefa829f... live as revision --0000004", evidence: [{type: gate_doc, ref: docs/gates/gate-020o-account-indicator.md}, {type: gate_doc, ref: docs/gates/gate-020p-post-cutover-record.md}]}
+  "020P": {status: in_progress, date: 2026-12-18, note: "docs-only post-cutover record, security acceptance test steps, this state update", evidence: [{type: gate_doc, ref: docs/gates/gate-020p-post-cutover-record.md}]}
   "004A": {status: docs_on_master, evidence: [{type: gate_doc, ref: docs/gates/gate-004a-product-wedge-mvp-roadmap.md}], verified_at: 2026-10-15}
   "004B": {status: docs_on_master, evidence: [{type: gate_doc, ref: docs/gates/gate-004b-browser-extension-mvp-requirements.md}], verified_at: 2026-10-15}
   "004C": {status: docs_on_master, evidence: [{type: gate_doc, ref: docs/gates/gate-004c-dependency-vulnerability-audit-plan.md}], verified_at: 2026-10-15}
@@ -732,8 +736,10 @@ gates:
 blockers:
   - id: tls-unverified-on-master
     detail: >-
-      On master, src/server/db/postgres.ts uses ssl { rejectUnauthorized: false } whenever CBC_DATABASE_SSL != "false". Verified TLS is required before any cloud database connection. Fix exists only on local unmerged branch gate-003u-postgres-tls-verification. Gate 020D (2026-12-17): still true on master (postgres.ts:29). Verified TLS ({ rejectUnauthorized: true }, servername) is in draft PR #58 (src/server/db/config.ts:98) and in the PR #59 commit d43dc43 that the running Azure web and worker images were built from; it is not on master.
+      On master, src/server/db/postgres.ts uses ssl { rejectUnauthorized: false } whenever CBC_DATABASE_SSL != "false". Verified TLS is required before any cloud database connection. Fix exists only on local unmerged branch gate-003u-postgres-tls-verification. Gate 020D (2026-12-17): still true on master (postgres.ts:29). Verified TLS ({ rejectUnauthorized: true }, servername) is in draft PR #58 (src/server/db/config.ts:98) and in the PR #59 commit d43dc43 that the running Azure web and worker images were built from; it is not on master. Gate 020P (2026-12-18): resolved on master. src/server/db/config.ts:98 sets { rejectUnauthorized: true, servername } for non-IP hosts, and postgres.ts no longer uses rejectUnauthorized: false (merged via #59, 0645f0e).
+    status: resolved
     evidence:
+      - {type: file, ref: "bb2c7b2:src/server/db/config.ts:98"}
       - {type: file, ref: master@5fe83b0:src/server/db/postgres.ts:29}
       - {type: commit, ref: "7973f0e"}
       - {type: file, ref: "gate-008a-azure-data-plane:src/server/db/config.ts:98"}
@@ -793,21 +799,35 @@ blockers:
     verified_at: 2026-10-15
   - id: azure-code-not-on-master
     detail: >-
-      The live Azure images (cbc-azure-web, cbc-azure-worker) were built from gate-008b-azure-oidc-foundation at d43dc43, with Dockerfile.azure-web and Dockerfile.azure-worker, which are not on master. Migrations 005-011 applied to cbc_cleanstart are likewise only on that branch. Draft PRs #58 and #59 must merge (founder-only, merge approval naming Vercel) before the code serving users is on master. Gate 020J, 2026-12-18: the code is now on master (#59 merged as 0645f0e; Dockerfile.azure-web, Dockerfile.azure-worker and migrations 005-011 present; #58 closed as superseded). Still open: the live images were built from d43dc43; they move to master only when the founder rebuilds at 0645f0e (docs/gates/gate-020g-master-image-plan.md step 11) and redeploys.
+      The live Azure images (cbc-azure-web, cbc-azure-worker) were built from gate-008b-azure-oidc-foundation at d43dc43, with Dockerfile.azure-web and Dockerfile.azure-worker, which are not on master. Migrations 005-011 applied to cbc_cleanstart are likewise only on that branch. Draft PRs #58 and #59 must merge (founder-only, merge approval naming Vercel) before the code serving users is on master. Gate 020J, 2026-12-18: the code is now on master (#59 merged as 0645f0e; Dockerfile.azure-web, Dockerfile.azure-worker and migrations 005-011 present; #58 closed as superseded). Still open: the live images were built from d43dc43; they move to master only when the founder rebuilds at 0645f0e (docs/gates/gate-020g-master-image-plan.md step 11) and redeploys. Gate 020P, 2026-12-18: web resolved. The web app runs cbc-azure-web@sha256:aefa829f...3c95, built by the agent from master bb2c7b2 (ACR run cx6, record item 3) and deployed image-only by the founder (revision --0000004); before that f29b2536... from 0645f0e (ACR run cx5, revision --0000002). Still open for the worker: caj-cbc-urlworker-cc-001 runs cbc-azure-worker@sha256:95fa7fa6...5427, tag d43dc43 (read-only az containerapp job show and az acr manifest list-metadata, 2026-12-18). d43dc43 is in master's history through #59, but the image was not rebuilt from master; the --component worker-image-update guard (Gate 020H) covers that redeploy.
+    status: open_worker_only
     evidence:
+      - {type: gate_doc, ref: docs/gates/gate-020p-post-cutover-record.md}
       - {type: gate_doc, ref: docs/gates/gate-020a-azure-operating-authorization.md}
       - {type: git_log, ref: "git cat-file -e origin/master:Dockerfile.azure-web fails; git ls-tree origin/master infra/db/migrations lists 001-004 only"}
       - {type: git_log, ref: "2026-12-18: git cat-file -e 0645f0e:Dockerfile.azure-web succeeds; git ls-tree 0645f0e infra/db/migrations lists 001-011"}
     verified_at: 2026-12-18
   - id: s9-cutover-gaps
     detail: >-
-      The S9 cutover is blocked by G1 (check-cleanstart-whatif.mjs accepts only Create for web, minReplicas 0 and the profile's pinned publicOrigin), G2 (azure-only-web.bicep has no ingress customDomains, so a redeploy would drop a custom domain bound outside it) and G3 (azure-code-not-on-master). Each needs its own gate. Gate 020J, 2026-12-18: G1 addressed by --component web-cutover (Gate 020F, PR #76), G2 by optional customDomains in azure-only-web.bicep (Gate 020E, PR #75), the worker redeploy gap by --component worker-image-update (Gate 020H, PR #79), all on master via #59; G3 code part done (see azure-code-not-on-master). Not yet exercised against a real what-if; the S9 runbook does not cite the new modes yet.
+      The S9 cutover is blocked by G1 (check-cleanstart-whatif.mjs accepts only Create for web, minReplicas 0 and the profile's pinned publicOrigin), G2 (azure-only-web.bicep has no ingress customDomains, so a redeploy would drop a custom domain bound outside it) and G3 (azure-code-not-on-master). Each needs its own gate. Gate 020J, 2026-12-18: G1 addressed by --component web-cutover (Gate 020F, PR #76), G2 by optional customDomains in azure-only-web.bicep (Gate 020E, PR #75), the worker redeploy gap by --component worker-image-update (Gate 020H, PR #79), all on master via #59; G3 code part done (see azure-code-not-on-master). Not yet exercised against a real what-if; the S9 runbook does not cite the new modes yet. Gate 020P, 2026-12-18: resolved. The real step 4.3 what-if needed Gate 020M (PR #86, 79a88f1) for its shape; the runbook cites web-cutover and web-rollback. The founder ran steps 4.1-4.5 on 2026-12-18 and checkbeforeclick.com is served by ca-cbc-azweb-cc-001 with managed certificate mc-cae-cbc-azweb--checkbeforeclick-3119; step 4.6 merged as PR #87 (cd9d98b). Post-cutover acceptance items are under blockers.post-cutover-acceptance.
+    status: resolved
     evidence:
+      - {type: gate_doc, ref: docs/gates/gate-020n-cutover-certificate.md}
+      - {type: gate_doc, ref: docs/gates/gate-020m-cutover-whatif-shape.md}
       - {type: file, ref: docs/azure/s9-cutover-runbook.md}
       - {type: gate_doc, ref: docs/gates/gate-020c-cutover-docs.md}
       - {type: gate_doc, ref: docs/gates/gate-020f-whatif-cutover-guard.md}
       - {type: gate_doc, ref: docs/gates/gate-020e-web-custom-domain.md}
       - {type: gate_doc, ref: docs/gates/gate-020h-worker-image-update.md}
+    verified_at: 2026-12-18
+  - id: post-cutover-acceptance
+    detail: >-
+      Gate 020P, 2026-12-18. checkbeforeclick.com is live on Azure, but these acceptance items are open. The founder waived S9 entry criteria 1, 2 and 5 for the cutover only (Gate 020M), not permanently. (1) Account B gets 404 opening account A's scan by its address (S5/S6; test steps in docs/gates/gate-020p-post-cutover-record.md). (2) Live rate test: the 11th submission returns 429 with Retry-After. (3) Sign-up with a NEW account on checkbeforeclick.com (2026-12-18 used the founder's existing account). (4) S8 7-day cost check, earliest about 2026-12-24. (5) The Gate 020A findings: cbc_prod CONNECT for the runtime roles; sign-out does not end the External ID session; worker throughput is one scan per 5-minute run; stage 8 runbook corrections. (6) Database firewall R3, no standing rules (docs/azure/gate-008e-private-network.md). (7) Vercel retirement docs-only gate and the AGENTS.md section 20 amendment; Supabase retirement. (8) The auth abuse limiter logs "no trusted client address configured; aggregate limits only". (9) Sign-up shows Microsoft's "Do you trust checkbeforeclick.onmicrosoft.com?" prompt (no custom sign-in domain or branding). (10) Design acceptance by the founder (docs/design/validation/README.md; PR #63 open). No independent penetration test or load test has been run.
+    status: open
+    evidence:
+      - {type: gate_doc, ref: docs/gates/gate-020p-post-cutover-record.md}
+      - {type: gate_doc, ref: docs/gates/gate-020n-cutover-certificate.md}
+      - {type: file, ref: docs/azure/s9-cutover-runbook.md}
     verified_at: 2026-12-18
 
 deferrals:
@@ -834,6 +854,7 @@ off_limits:
 
 unverified:
   - "Live state of cbc_prod (migrations applied, roles) beyond docs/azure records. (Gate 020D: the GitHub PR metadata and Dependabot entries that stood here were resolved on 2026-12-17 by gh API queries; see repository.github_pr_metadata and deferrals.)"
+  - "Gate 020P, 2026-12-18 (public DNS evidence, not repository evidence): checkbeforeclick.com no longer resolves to Vercel. Cloudflare's own name server, 1.1.1.1 and 8.8.8.8 return A 20.175.198.217 (the Azure environment); the founder replaced the apex CNAME to Vercel. The founder said nothing on Vercel needs to be kept; Vercel's retirement is not yet recorded in a docs-only gate, so AGENTS.md section 20's transition rule still applies"
   - "Vercel Production source. Founder-reported 2026-12-17 (not repository evidence): Vercel's Production branch is vercel-production (set 2026-11-29 per the unmerged PR #66 record), pinned at c8c4d6b. Consistent with GitHub's deployments API on 2026-12-17: the latest Production deployment is c8c4d6b (2026-10-29T17:53:29Z) and the merges of PRs #67-#71 produced only Preview deployments"
   - "How and when the staging Container App ca-cbc-web-stg-cc-001 was deployed (it exists per the Gate 020A what-if; no record on master)"
   - "Google Web Risk Lookup API price per call (the worker calls uris:search once per scan; caps 96/day and 2,000/month)"

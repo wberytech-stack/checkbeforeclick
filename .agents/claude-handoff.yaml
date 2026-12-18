@@ -2,60 +2,56 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020N (S9 cutover log; managed certificate recorded in the profile, runbook step 4.6)"
-branch: "gate-020n-cutover-certificate"
-base_commit: "79a88f1"   # master after #86
-head_commit: "79a88f1"   # the gate commit carrying this file sits on top; status stays in_progress
+gate: "020O (Security Center account menu: who is signed in)"
+branch: "gate-020o-account-indicator"
+base_commit: "cd9d98b"   # master after #87, merged into this branch
+head_commit: "d8276ef"   # gate commit; the master merge sits on top, so status stays in_progress
 date: "2026-12-18"
 summary: >-
-  checkbeforeclick.com now serves the Azure web app. Founder ran steps 4.1-4.5: asuid TXT, Entra redirect URI,
-  deployment cbc-azweb-cutover-20261218 (revision --0000003, minReplicas 1, origin https://checkbeforeclick.com),
-  apex A 20.175.198.217 (DNS only), managed certificate mc-cae-cbc-azweb--checkbeforeclick-3119 bound SniEnabled.
-  Agent post-checks pass (healthz 200 over HTTPS, DigiCert cert for the name, sign-in redirect_uri on the new domain).
-  This gate records the certificate name in the profile so later template deployments keep the binding.
+  The session status route now returns, for a live session only, the person's own display name and email, read under
+  RLS in the same tenant transaction (no new storage, no migration). The header shows an initials avatar; a click opens
+  a menu with name, email, "Signed in with Microsoft" and Sign out. Strict client parsing; malformed bodies never sign
+  anyone out. PR #87 (cutover certificate name) merged into master as cd9d98b.
 changed_files:
-  - "infra/azure/cleanstart/cutover-profile.json (cutover.customDomainCertificateName)"
-  - "docs/gates/gate-020n-cutover-certificate.md"
+  - "src/server/auth/azureSessionStatusRoute.ts"
+  - "src/client/azureSessionUi.ts"
+  - "app/azure/AccountMenu.tsx (new)"
+  - "app/azure/page.tsx"
+  - "scripts/azure-auth/test-session-status-route.ts"
+  - "scripts/azure-auth/test-session-ui.ts"
+  - "docs/gates/gate-020o-account-indicator.md"
   - ".agents/claude-handoff.yaml (this file)"
 commands_run:
-  - "az containerapp show / revision list / hostname list / env certificate list (read-only, record items 1 and 5)"
-  - "az deployment group what-if ... customDomainCertificateName=mc-cae-cbc-azweb--checkbeforeclick-3119 (read-only, record item 1)"
-  - "check-cleanstart-whatif.mjs --component web-cutover: accepted with the new profile, refused with the old"
-  - "nslookup and HTTPS GETs to checkbeforeclick.com (record item 5)"
+  - "./node_modules/.bin/tsc --noEmit -p tsconfig.json"
+  - "the azure-oidc-validate Node suites (see the gate doc)"
+  - "eslint on the changed files"
+  - "CBC_AZURE_ONLY_MODE=1 npm run build"
 validation:
-  build: "not applicable: profile value and docs only"
+  build: "CBC_AZURE_ONLY_MODE=1 npm run build: passes"
   results:
-    - "guard on the live what-if: accepted with the certificate name; refused without it (020L protection)"
-    - "test-cleanstart-whatif: 393 passed, 0 failed"
-    - "https://checkbeforeclick.com: /api/healthz 200, /azure 200, /_next/image 404, /api/scan 404; cert CN=checkbeforeclick.com, GeoTrust TLS RSA CA G1, to 2027-06-18"
+    - "session status route 19/0; session UI 40/0; other auth, UI, routing, IaC and hosting-safety suites pass; tsc clean"
+    - "eslint: 0 errors; 1 pre-existing warning (app/azure/page.tsx:135)"
   not_exercised:
-    - "Founder browser checks: new-account sign-up and cookie, one scan to a final result (runbook section 5)"
+    - "check-inventory-output.mjs locally (needs the pwsh fake-az run; CI runs it)"
+    - "visual check in a browser (needs the live session; founder after deployment)"
 git_status_short: ""
-git_diff_stat: "3 files: profile, gate doc, handoff"
+git_diff_stat: "8 files"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["the gate 020N commit"]
-  pushed_branches: ["gate-020n-cutover-certificate"]
+  local_commits: ["the gate 020O commit"]
+  pushed_branches: ["gate-020o-account-indicator"]
   draft_prs: []
-  founder_instructed_actions:
-    - "PR #86 merged into master with --admin: 79a88f1 (2026-12-18)"
-  azure_actions_by_agent:
-    - "read-only show/list, what-if and post-checks only (record items 1 and 5)"
-  azure_actions_by_founder:
-    - "deployment cbc-azweb-cutover-20261218: failed first (no TXT), then Succeeded 14:37:19 UTC -> revision --0000003"
-    - "az containerapp hostname bind -> managed certificate mc-cae-cbc-azweb--checkbeforeclick-3119, SniEnabled"
-  dns_and_entra_by_founder:
-    - "Cloudflare TXT asuid.checkbeforeclick.com; apex CNAME to Vercel replaced by A 20.175.198.217 (DNS only)"
-    - "Entra redirect URI https://checkbeforeclick.com/auth/callback (not verified by the agent)"
+  founder_instructed_actions: []
+  azure_actions_by_agent: []
+  azure_actions_by_founder: []
 founder_only_actions_requested:
-  - "Merge this PR (step 4.6); until then, no web deployment from the template"
-  - "Browser checks: sign up with a new account on https://checkbeforeclick.com; run one scan to a final result"
-  - "Later: remove the default-domain redirect URI in Entra; start the Vercel-retirement docs-only gate; az logout"
+  - "PR #87 merged into master: cd9d98b (2026-12-18)"
+  - "Merge this gate's PR (acknowledging Vercel)"
+  - "Deploy the rebuilt web image (agent may build it from master under record item 3)"
 review_changes: []
 deferred_review_items: []
 state_yaml_discrepancies:
   - "state.yaml does not yet record the S9 cutover; reconcile in a later gate"
-could_not_do:
-  - "Verify the Entra redirect URI (no Entra access); the sign-in round trip is the founder's browser check"
+could_not_do: []
 risks_or_findings:
-  - "maxInactiveRevisions reads unset after the deployment (was 100); no effect on the running revision"
-  - "Vercel no longer serves the domain; rollback is Azure-only (web-rollback to the default domain)"
+  - "Microsoft's 'Do you trust checkbeforeclick.onmicrosoft.com?' prompt at sign-in; custom sign-in domain and branding is a possible later gate"
+  - "Auth abuse limiter runs in aggregate-only mode (no trusted client address); possible later gate"

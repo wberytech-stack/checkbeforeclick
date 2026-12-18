@@ -2,66 +2,60 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020M (cutover guard accepts the real what-if shape, S9 step 4.3)"
-branch: "gate-020m-cutover-whatif-shape"
-base_commit: "5a0d3ca"   # master after #83
-head_commit: "5a0d3ca"   # the gate commit carrying this file sits on top; status stays in_progress
+gate: "020N (S9 cutover log; managed certificate recorded in the profile, runbook step 4.6)"
+branch: "gate-020n-cutover-certificate"
+base_commit: "79a88f1"   # master after #86
+head_commit: "79a88f1"   # the gate commit carrying this file sits on top; status stays in_progress
 date: "2026-12-18"
 summary: >-
-  The real step 4.3 what-if (custom domain Disabled, origin https://checkbeforeclick.com, minReplicas 1, image f29b2536...)
-  was refused by --component web-cutover: role assignments and app values showed as literal -> unresolved reference()
-  Modifies, and Azure defaults as Deletes. web-cutover and web-rollback now accept exactly those leaves when the before
-  value is the literal the expression resolves to (or the Azure default), and a role-assignment principalId Modify only
-  when the live principal equals --principal-id. The guard now accepts the real what-if. Earlier today: PR #83 merged
-  (5a0d3ca) and PR #62 closed as superseded, both on founder approval.
+  checkbeforeclick.com now serves the Azure web app. Founder ran steps 4.1-4.5: asuid TXT, Entra redirect URI,
+  deployment cbc-azweb-cutover-20261218 (revision --0000003, minReplicas 1, origin https://checkbeforeclick.com),
+  apex A 20.175.198.217 (DNS only), managed certificate mc-cae-cbc-azweb--checkbeforeclick-3119 bound SniEnabled.
+  Agent post-checks pass (healthz 200 over HTTPS, DigiCert cert for the name, sign-in redirect_uri on the new domain).
+  This gate records the certificate name in the profile so later template deployments keep the binding.
 changed_files:
-  - "scripts/azure-data/check-cleanstart-whatif.mjs"
-  - "scripts/azure-data/test-cleanstart-whatif.mjs"
-  - "docs/azure/s9-cutover-runbook.md (guard commands for 4.3 and rollback)"
-  - "docs/gates/gate-020m-cutover-whatif-shape.md"
+  - "infra/azure/cleanstart/cutover-profile.json (cutover.customDomainCertificateName)"
+  - "docs/gates/gate-020n-cutover-certificate.md"
   - ".agents/claude-handoff.yaml (this file)"
 commands_run:
-  - "gh pr ready 83 && gh pr merge 83 --merge --admin --match-head-commit f448d1d25262d78a292ba66a2d7d417da73cc78f (founder approval, Vercel acknowledged)"
-  - "gh pr close 62 --comment \"Superseded: the same fix (b39d73d) and tests reached master via #59.\" (founder approval; branch kept)"
-  - "az account show; az containerapp env show; az containerapp show; az containerapp env certificate list; az identity show (read-only, record item 1)"
-  - "az deployment group what-if -g rg-cbc-prod-canadacentral-001 --template-file infra/azure/hosting/azure-only-web.bicep --parameters @cutover-params.json --no-pretty-print (record item 1)"
-  - "node scripts/azure-data/check-cleanstart-whatif.mjs --component web-cutover ... --compiled-template web.arm.json --principal-id bc547798-548a-4d83-9987-894966dedc16"
+  - "az containerapp show / revision list / hostname list / env certificate list (read-only, record items 1 and 5)"
+  - "az deployment group what-if ... customDomainCertificateName=mc-cae-cbc-azweb--checkbeforeclick-3119 (read-only, record item 1)"
+  - "check-cleanstart-whatif.mjs --component web-cutover: accepted with the new profile, refused with the old"
+  - "nslookup and HTTPS GETs to checkbeforeclick.com (record item 5)"
 validation:
-  build: "not applicable: guard script and docs only; no application code changed"
+  build: "not applicable: profile value and docs only"
   results:
-    - "test-cleanstart-whatif: 393 passed, 0 failed (was 364)"
-    - "test-hosting-safety 289/0; schema evidence 40/0; deployment contract, web IaC, compiled self-test, compiled drift pass"
-    - "real step 4.3 what-if: accepted by web-cutover (refused before this gate)"
-    - "state-reconcile on master at 5a0d3ca: success"
+    - "guard on the live what-if: accepted with the certificate name; refused without it (020L protection)"
+    - "test-cleanstart-whatif: 393 passed, 0 failed"
+    - "https://checkbeforeclick.com: /api/healthz 200, /azure 200, /_next/image 404, /api/scan 404; cert CN=checkbeforeclick.com, GeoTrust TLS RSA CA G1, to 2027-06-18"
   not_exercised:
-    - "Post-deployment confirmation that traffic, maxInactiveRevisions and workloadProfileName keep their defaults"
+    - "Founder browser checks: new-account sign-up and cookie, one scan to a final result (runbook section 5)"
 git_status_short: ""
-git_diff_stat: "5 files: guard, guard tests, runbook, gate doc, handoff"
+git_diff_stat: "3 files: profile, gate doc, handoff"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["the gate 020M commit"]
-  pushed_branches: ["gate-020m-cutover-whatif-shape"]
+  local_commits: ["the gate 020N commit"]
+  pushed_branches: ["gate-020n-cutover-certificate"]
   draft_prs: []
   founder_instructed_actions:
-    - "PR #83 merged into master with --admin: 5a0d3ca (2026-12-18)"
-    - "PR #62 closed with the superseded comment; branch agent/strict-azure-scan-status-20261123 kept at 34493b6"
+    - "PR #86 merged into master with --admin: 79a88f1 (2026-12-18)"
   azure_actions_by_agent:
-    - "read-only show/list and one what-if (record item 1); see the gate doc's log"
-  azure_actions_by_founder: []
-founder_decisions_recorded:
-  - "2026-12-18: start gate 020M; waive S9 entry criteria 1 (7-day cost), 2 (S5/S6 browser checks) and 5 (020A findings) for today's cutover; minReplicas 1 (P8)"
+    - "read-only show/list, what-if and post-checks only (record items 1 and 5)"
+  azure_actions_by_founder:
+    - "deployment cbc-azweb-cutover-20261218: failed first (no TXT), then Succeeded 14:37:19 UTC -> revision --0000003"
+    - "az containerapp hostname bind -> managed certificate mc-cae-cbc-azweb--checkbeforeclick-3119, SniEnabled"
+  dns_and_entra_by_founder:
+    - "Cloudflare TXT asuid.checkbeforeclick.com; apex CNAME to Vercel replaced by A 20.175.198.217 (DNS only)"
+    - "Entra redirect URI https://checkbeforeclick.com/auth/callback (not verified by the agent)"
 founder_only_actions_requested:
-  - "Merge the 020M PR into master (acknowledging Vercel)"
-  - "Step 4.1: Cloudflare TXT asuid.checkbeforeclick.com = D29B5550D07E96935603805FEF2B251EB16BD4126E4CBB4E2E7E8FADCA826585"
-  - "Step 4.2: Entra, add redirect URI https://checkbeforeclick.com/auth/callback to app a92a9678-07a2-427e-8c42-21c1b82445cc"
-  - "Step 4.3: az deployment group create with the step 4.3 parameters (after a fresh what-if from master passes the guard)"
-  - "Step 4.4: Cloudflare A checkbeforeclick.com -> 20.175.198.217, DNS only (grey cloud), replacing the Vercel records"
-  - "Step 4.5: bind the managed certificate (az containerapp hostname bind ... --validation-method HTTP)"
-  - "Vercel: keep the project untouched until the cutover is stable (rollback path); retirement is a later docs-only gate"
+  - "Merge this PR (step 4.6); until then, no web deployment from the template"
+  - "Browser checks: sign up with a new account on https://checkbeforeclick.com; run one scan to a final result"
+  - "Later: remove the default-domain redirect URI in Entra; start the Vercel-retirement docs-only gate; az logout"
 review_changes: []
 deferred_review_items: []
-state_yaml_discrepancies: []
-could_not_do: []
+state_yaml_discrepancies:
+  - "state.yaml does not yet record the S9 cutover; reconcile in a later gate"
+could_not_do:
+  - "Verify the Entra redirect URI (no Entra access); the sign-in round trip is the founder's browser check"
 risks_or_findings:
-  - "Between 4.3 and 4.4 sign-in only works on the new domain; between 4.4 and 4.5 the apex has no valid HTTPS. Run 4.3-4.5 back to back."
-  - "After 4.5, no web deployment from the template until cutover.customDomainCertificateName is set in the profile (step 4.6), or the binding returns to Disabled."
-  - "Deployment record cbc-azweb-stg-33f2988 still names image 2e3abf4f...; pass webImageSha256=f29b2536... explicitly."
+  - "maxInactiveRevisions reads unset after the deployment (was 100); no effect on the running revision"
+  - "Vercel no longer serves the domain; rollback is Azure-only (web-rollback to the default domain)"

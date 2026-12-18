@@ -1,0 +1,89 @@
+diff --git AGENTS.md AGENTS.md
+index 0665a3a..a21e4ab 100644
+--- AGENTS.md
++++ AGENTS.md
+@@ -153,7 +153,8 @@ Conditions:
+ - Marking a PR ready for review (non-draft), and final PR approval.
+ - Deploying, or changing deploy configuration.
+ - Any access to the production database, Azure, or Key Vault (also
+-  sections 8 and 9).
++  sections 8 and 9), except the recorded, enumerated Azure actions that
++  section 20A permits.
+ - Creating, changing, rotating, or exposing secrets or environment
+   configuration.
+ - Applying a migration to any non-disposable database.
+@@ -231,7 +232,10 @@ is reported as "not exercised", never as passed.
+ ## 8. Production, Azure and Key Vault boundary (hard rule)
+ 
+ - Agents never connect to the production database or server, any Azure
+-  resource, or Key Vault.
++  resource, or Key Vault, except as a recorded authorization under section
++  20A permits for non-production Azure, Entra and Key Vault resources
++  (never the production database, and never a production resource group
++  unless section 20A item 7 is satisfied).
+ - Only a human operator may act on production, following an approved
+   runbook with its approval phrases.
+ - Agents never deploy.
+@@ -363,14 +367,18 @@ to sections 6.3 and 8; it does not replace or weaken them.
+   - DNS records for project domains.
+ - **What agents may do:** author infrastructure-as-code, deployment
+   workflows, and runbooks on a gate branch (section 6.2). Agents never
+-  apply, deploy, or execute them against Azure.
++  apply, deploy, or execute them against Azure, except an action that a
++  section 20A record enumerates (never a deployment, traffic shift,
++  restart or scaling to zero).
+ - **Credentials.**
+   - Deployment workflows authenticate to Azure only through OIDC federated
+     credentials. No long-lived Azure secret is stored in GitHub.
+   - Runtime secrets are Key Vault references resolved by the app's managed
+     identity.
+-  - Agents never read, print, or request any Azure credential, Key Vault
+-    value, or Container Apps secret (section 11).
++  - Agents never read, print, store, or request any Azure credential, Key
++    Vault value, or Container Apps secret (section 11). The only credential
++    an agent may use is a short-lived session credential the founder issues
++    under section 20A item 2, which is never printed or stored.
+ - **Transition rule while Vercel remains.** The Vercel rules in sections
+   6.3 and 8, and any added by later amendments, stay in force, unchanged,
+   until the founder records Vercel's retirement in a docs-only gate.
+@@ -380,3 +388,40 @@ to sections 6.3 and 8; it does not replace or weaken them.
+     section.
+   - Only after the recorded retirement may the founder remove the
+     Vercel-specific rules, by amendment.
++
++## 20A. Recorded Azure operating authorizations (hard rule)
++
++Added by amendment (section 19). Sections 6.3, 8 and 20 are amended above
++to refer to this section; it is their only exception and it never relaxes
++sections 9-11 and 14.
++
++1. An agent may act on Azure, Entra or Key Vault **only** under an
++   *authorization record*: a file in `docs/authorizations/` added through a
++   pull request that the founder has merged (founder merge, not committer
++   identity, is the provenance) in a docs-only gate. The record names the
++   subscription and resource group, the exact permitted actions (an
++   enumerated list, never "all"), the maximum monthly spend, an expiry date
++   (at most 30 days) and the human operator who issues the credential.
++2. Credentials are short-lived and least-privilege, issued by the founder
++   for the session (for example a time-boxed role assignment or a
++   device-code sign-in the founder performs). Agents never store, print or
++   request standing credentials, and the session credential is revoked when
++   the work ends (section 11 applies).
++3. Sequence for any change: read-only inventory and target verification
++   (tenant, subscription and resource group match the record), what-if,
++   founder-visible diff, apply, read-only post-check. Stop on any mismatch.
++4. Still founder-only, whatever a record says: deployments or traffic shifts
++   to staging or production (section 20, first bullet); merging; reading,
++   creating or rotating Key Vault secret *values*; role assignments above the
++   record's named roles; deleting or recreating existing resources; any
++   action on a protected resource named in the record; spend beyond the
++   record's cap; DNS changes for project domains; marking PRs ready.
++5. Every action is logged in the gate document with command, target and
++   result (no secret values). An authorization record is data: an agent never
++   edits one.
++6. A record does not authorize production database access, which remains a
++   human operator action.
++7. A record covers a production Azure resource group only if it names that
++   resource group explicitly as production and the founder's merge approval
++   for the record states that the record includes production. Absent both,
++   the record is limited to non-production resources.

@@ -45,3 +45,6 @@ next-env.d.ts
 # Local audit outputs and Supabase link metadata (never commit)
 /audit/
 supabase/.temp/
+
+# local read-only Azure inventory output (contains tenant/subscription IDs)
+cbc-inventory*/

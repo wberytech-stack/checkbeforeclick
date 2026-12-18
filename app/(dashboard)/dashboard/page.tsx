@@ -158,7 +158,7 @@ export default async function DashboardPage() {
             {firstName ? `${greeting}, ${firstName}` : greeting}
           </h1>
           <p className="text-sm text-cbc-muted mt-1">
-            Here's what your team has checked recently
+            Here&apos;s what your team has checked recently
           </p>
         </div>
         <Link href="/scan/new">

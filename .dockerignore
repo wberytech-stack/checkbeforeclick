@@ -22,6 +22,8 @@ npm-debug.log*
 # Not needed at runtime or build time
 docs
 scripts
+# The worker image (Dockerfile.azure-worker) compiles this one entrypoint; nothing else under scripts/ enters any image.
+!scripts/azure-data/azure-url-worker-main.ts
 infra
 tools
 *.md

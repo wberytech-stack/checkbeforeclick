@@ -321,6 +321,24 @@ await check("C45 malformed or missing admission counts fail closed with 503", as
     assert.ok(!f.events.includes("create")); assert.equal(f.events.at(-1), "ROLLBACK");
   }
 });
+await check("C45b noncanonical count strings fail closed in every admission counter", async () => {
+  for (const key of ["active", "user_minute", "org_hour"]) {
+    for (const value of ["", " ", "\t", "\n", "0x0", "0b0", "0o0", "0e0", "+0", "-0", "00", "0.0", " 0", "0 ", "9007199254740992"]) {
+      const f = fixture({ counts: [{ active: "0", user_minute: "0", org_hour: "0", [key]: value }] });
+      await status(f, 503);
+      assert.ok(!f.events.includes("create"), `${key}=${JSON.stringify(value)} must not create a scan`);
+      assert.equal(f.events.at(-1), "ROLLBACK");
+    }
+  }
+});
+await check("C45c canonical PostgreSQL count strings and integer values remain accepted", async () => {
+  for (const value of ["0", "1", "9", 0, 1, 9]) {
+    const f = fixture({ counts: [{ active: value, user_minute: value, org_hour: value }] });
+    await status(f, 201);
+    assert.ok(f.events.includes("create"));
+    assert.equal(f.events.at(-1), "COMMIT");
+  }
+});
 await check("C46a stale-expiry failure is sanitized, fails closed and creates nothing", async () => {
   const f = fixture({ fail: "expire" }); const r = await status(f, 503);
   assert.ok(!(await r.text()).includes("SECRET")); assert.ok(!f.events.includes("create")); assert.equal(f.events.at(-1), "ROLLBACK");

@@ -566,6 +566,12 @@ unmerged_gate_branches:
     verified_at: 2026-12-17
 
 gates:
+  "021A":
+    status: locally_validated_not_deployed
+    branch: feat/gate-021a-admission-count-validation
+    note: "Narrow admission count parser hardening; issue 89. No merge/deployment or live DB verification. Broader stale-state discrepancies reported in the gate doc."
+    evidence: [{type: gate_doc, ref: docs/gates/gate-021a-admission-count-validation.md}]
+    verified_at: 2026-12-18
   "002":
     status: applied_to_cbc_prod
     evidence: [{type: file, ref: docs/azure/gate-002-production-apply-results.md}]

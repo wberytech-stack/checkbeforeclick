@@ -37,10 +37,10 @@ validation:
 git_status_short: ""
 git_diff_stat: ".agents/state.yaml, .agents/claude-handoff.yaml, docs/gates/gate-020j-state-after-59.md"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["the Gate 020J commit on gate-020j-state-after-59"]
+  local_commits: ["b168d0e", "this follow-up commit (PR number)"]
   pushed_branches: ["gate-020j-state-after-59"]
   draft_prs:
-    - {number: "see PR list", base: "master", is_draft: true}
+    - {number: "82", base: "master", is_draft: true}
   founder_instructed_actions:
     - "PRs #80, #81 merged into gate-008b: 85b7805, abd5e5f (2026-12-18)"
     - "PR #58 closed as superseded by #59 (2026-12-18)"

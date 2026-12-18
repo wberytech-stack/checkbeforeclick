@@ -2,47 +2,60 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020K and 020L (cutover what-if guard: rollback mode; keep the certificate binding)"
-branch: "gate-020l-keep-certificate-binding"   # Gate 020K is on gate-020k-web-rollback-guard (PR #84)
-base_commit: "49b1383"   # master after #82
-head_commit: "49b1383"   # this gate's commit sits on top, so status stays in_progress
+gate: "004E (web app image redeploy log), plus the 2026-12-18 #84/#85 merges and go-day parameter check"
+branch: "gate-004e-web-redeploy-log"
+base_commit: "3571e9b"   # master after #85, merged into this branch
+head_commit: "50a6288"   # last log commit; the master merge and this handoff commit sit on top, so status stays in_progress
 date: "2026-12-18"
 summary: >-
-  2026-12-18, the founder said "Yes, fix both gaps" for the two gaps found while preparing the S9 cutover. Gate 020K adds
-  --component web-rollback so the runbook's rollback deployment is guarded. Gate 020L makes --component web-cutover read the
-  what-if before state and refuse a deployment that would drop a live certificate binding, adds runbook step 4.6, and settles
-  entry criterion 6 (the founder said the old accounts were demo). Offline only; nothing was run against Azure.
+  Web app ca-cbc-azweb-cc-001 now runs cbc-azure-web@sha256:f29b25364bb44561dfbd20712b3218881663fb617f18fcd177a7f8fe30911a2e
+  (master 0645f0e, Next.js 16.4.6, /_next/image off) on revision --0000002: agent built it (ACR run cx5, record item 3),
+  founder ran az containerapp update, agent post-checks passed (Healthy, 100% traffic, only the image changed, healthz 200,
+  /_next/image 404). Founder confirmed cx3, cx4 and revision --0000001 were theirs. Then, on founder approval naming them
+  and acknowledging Vercel, #84 (020K) and #85 (020L) merged into master with --admin; state-reconcile passes on master.
+  Read-only check of deployment cbc-azweb-stg-33f2988 against runbook step 4.3: see risks_or_findings.
 changed_files:
-  - "020K: scripts/azure-data/check-cleanstart-whatif.mjs, scripts/azure-data/test-cleanstart-whatif.mjs, docs/azure/s9-cutover-runbook.md (section 6), docs/gates/gate-020k-web-rollback-guard.md"
-  - "020L: scripts/azure-data/check-cleanstart-whatif.mjs, scripts/azure-data/test-cleanstart-whatif.mjs, docs/azure/s9-cutover-runbook.md (criterion 6, steps 4.3 and 4.6), docs/azure/FOUNDATION.md (section 12), docs/gates/gate-020l-keep-certificate-binding.md, .agents/claude-handoff.yaml (this file)"
+  - "docs/gates/gate-004e-dependency-triage.md: section 6, the redeploy log (draft PR #83)"
+  - ".agents/claude-handoff.yaml (this file)"
 commands_run:
-  - "git worktree add -b gate-020k-web-rollback-guard / gate-020l-keep-certificate-binding from origin/master 49b1383"
-  - "node scripts/azure-data/test-cleanstart-whatif.mjs; test-schema-evidence.mjs; test-cleanstart-deployment-contract.mjs; test-worker-job-iac.mjs"
-  - "git push -u origin <gate branch>; gh api repos/.../pulls (draft PRs into master)"
+  - "az containerapp show (read-only) -> settings saved outside the repo"
+  - "az acr build -r crcbcprodcc001 -f Dockerfile.azure-web -t cbc-azure-web:0645f0e54a755b54192ed169b3dd8c3259c0bd84 . (run cx5)"
+  - "az containerapp revision list / show (read-only); HTTPS GETs to the app's default FQDN"
+  - "gh pr ready 84/85 && gh pr merge 84/85 --merge --admin --match-head-commit <head> (founder approval)"
+  - "az deployment group show -g rg-cbc-prod-canadacentral-001 -n cbc-azweb-stg-33f2988 --query properties.parameters (read-only)"
 validation:
   results:
-    - "020K branch: what-if guard 355 passed, 0 failed (master 314); schema evidence 40/0; deployment contracts pass; worker IaC 44 checks pass"
-    - "020L branch: what-if guard 323 passed, 0 failed; the same tests on master's guard give 318/5 (L03-L07), confirming the gap"
+    - "Revision --0000002 Healthy, RunningAtMaxScale, 100% traffic; settings diff: only containers.0.image"
+    - "HTTPS: /api/healthz 200, /_next/image 404, /azure 200, /api/azure/session 200, /api/scan 404"
+    - "#85 tested on top of #84 before merging: what-if guard 364/0, hosting safety 289/0, reconcile 22/0, tsc clean, other suites pass"
+    - "state-reconcile on master: success at 78c26e0 and 3571e9b"
   not_exercised:
-    - "Any Azure what-if, build or deployment (founder-only); the real what-if shapes of the rollback and of before on a Modify"
-    - "CI on the combined result (tested locally only: 364 passed, 0 failed)"
+    - "Sign-in and a scan through the new revision (founder browser check)"
 git_status_short: ""
-git_diff_stat: "see each PR"
+git_diff_stat: "docs/gates/gate-004e-dependency-triage.md, .agents/claude-handoff.yaml"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["737628a (020K)", "325ccbe (020L)", "this follow-up commit (020L)"]
-  pushed_branches: ["gate-020k-web-rollback-guard", "gate-020l-keep-certificate-binding"]
+  local_commits: ["9bb40a1", "025c51d", "50a6288", "ae6931d (master merge)", "this handoff commit"]
+  pushed_branches: ["gate-004e-web-redeploy-log"]
   draft_prs:
-    - {number: "84", base: "master", is_draft: true}
-    - {number: "85", base: "master", is_draft: true}
-  founder_instructed_actions: []
+    - {number: "83", base: "master", is_draft: true}
+  founder_instructed_actions:
+    - "PR #84 merged into master with --admin: 78c26e0 (2026-12-18)"
+    - "PR #85 merged into master with --admin: 3571e9b (2026-12-18)"
+  azure_actions_by_agent:
+    - "read-only show/list (record item 1); az acr build run cx5 (record item 3); read-only post-checks (record item 5)"
+  azure_actions_by_founder:
+    - "ACR runs cx3, cx4; revision --0000001 (07:10:45); az containerapp update -> revision --0000002 (07:13:52)"
 founder_only_actions_requested:
-  - "Review and merge PR #84 (020K) and PR #85 (020L) into master, acknowledging Vercel; rerun the what-if guard tests on master after the second merge"
-  - "Read-only: compare the go-day step 4.3 deployment parameters with the live deployment cbc-azweb-stg-33f2988 (az deployment group show ... --query properties.parameters)"
-  - "Decide PR #62 (still open)"
+  - "Merge draft PR #83 (redeploy log) into master"
+  - "Close PR #62 as superseded (its fix b39d73d and tests reached master via #59)"
+  - "az logout when the Azure session work ends (record: credential ended with az logout)"
+  - "Remaining S9 entry criteria and the go-day steps (runbook sections 3-5)"
 review_changes: []
 deferred_review_items: []
 state_yaml_discrepancies: []
 could_not_do:
-  - "Any check of DNS or the live app from this environment (its network blocks them)"
+  - "Compare with 'go-day step 10' of the cutover plan: no such document or step is in the repository; compared with runbook step 4.3 instead"
 risks_or_findings:
-  - "After a rollback the managed certificate stays in the environment unbound and cannot renew; deleting it is a separate founder decision"
+  - "Deployment cbc-azweb-stg-33f2988 still records webImageSha256 2e3abf4f... because the redeploy used az containerapp update, not the template. Go-day must pass webImageSha256=f29b2536... explicitly; reusing the old parameters would roll the image back (Next 16.4.1-era code, /_next/image on)."
+  - "Go-day step 4.3 changes vs the last deployment: publicOrigin -> https://checkbeforeclick.com, minReplicas 0 -> 1 (P8, founder to confirm), customDomainName=checkbeforeclick.com, customDomainCertificateName='' on the first deployment; the other 14 parameters stay the same."
+  - ".dockerignore does not exclude .azure-worker-dist/: build from a clean checkout"

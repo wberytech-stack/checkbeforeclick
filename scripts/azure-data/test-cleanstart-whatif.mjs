@@ -707,5 +707,87 @@ for (const [name, edit] of [
     check(name + " -> refused", validateProfile(x, { requireComplete: true }).length > 0);
   }
 }
+// ---------------------------------------------------------------- Gate 020H: worker image update (gap G4)
+{
+  const NEW = "d".repeat(64);
+  const updAfter = (real = false) => {
+    const a = real ? realWorkerWhatIf().changes[3].after : workerAfter();
+    a.properties.template.containers[0].image = real
+      ? `[format('{0}/cbc-azure-worker@sha256:{1}', ${loginExpr}, '${NEW}')]`
+      : `${p.existing.registryName}.azurecr.io/cbc-azure-worker@sha256:${NEW}`;
+    return a;
+  };
+  const updDelta = () => [
+    { path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [
+      { path: "image", propertyChangeType: "Modify" },
+    ] }] },
+    { path: "properties.provisioningState", propertyChangeType: "NoEffect" },
+  ];
+  const updWhatIf = (real = false) => ({
+    status: "Succeeded", error: null, potentialChanges: [], diagnostics: [],
+    changes: [
+      { resourceId: ids.workerIdentity, changeType: "NoChange" },
+      { resourceId: `${ids.registry}/providers/Microsoft.Authorization/roleAssignments/${GUIDS[0]}`, changeType: "NoChange" },
+      { resourceId: `${ids.secret(p.worker.webRiskSecretName)}/providers/Microsoft.Authorization/roleAssignments/${GUIDS[1]}`, changeType: "NoChange" },
+      { resourceId: ids.workerJob, changeType: "Modify", after: updAfter(real), delta: updDelta() },
+      { resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001`, changeType: "Ignore" },
+    ],
+  });
+  const urun = (w, opts = {}) => checkWhatIf(p, w, { component: "worker-image-update", enabled: true, imageDigest: NEW, now: EV_NOW, ...opts }).problems;
+  const ok = urun(updWhatIf());
+  check("U01 worker image update (one Modify, image only, identity and roles unchanged) is accepted", ok.length === 0, ok.join("; "));
+  const okReal = urun(updWhatIf(true), { compiledTemplate: compiledWorker() });
+  check("U02 the real what-if shape is accepted with the compiled worker template", okReal.length === 0, okReal.join("; "));
+  const noComp = urun(updWhatIf(true));
+  check("U03 the real what-if shape is refused without the compiled template", noComp.length > 0 && noComp.every((m) => /compiled-template/.test(m)), noComp.join("; "));
+  const jb = (w) => w.changes.find((c) => c.resourceId === ids.workerJob);
+  const jc = (w) => jb(w).after.properties.template.containers[0];
+  const negatives = [
+    ["U10 the job is created instead of modified", (w) => { jb(w).changeType = "Create"; }],
+    ["U11 the job is deleted", (w) => { jb(w).changeType = "Delete"; delete jb(w).after; }],
+    ["U12 a new role assignment rides along", (w) => { w.changes.push(wrole(ids.registry, ROLE.acrPull, 2)); }],
+    ["U13 an existing role assignment is modified", (w) => { w.changes[1].changeType = "Modify"; }],
+    ["U14 the worker identity is modified", (w) => { w.changes[0].changeType = "Modify"; }],
+    ["U15 the worker identity is missing", (w) => { w.changes.shift(); }],
+    ["U16 the web app is modified alongside", (w) => { w.changes.push({ resourceId: ids.webApp, changeType: "Modify" }); }],
+    ["U17 image is not the approved digest", (w) => { jc(w).image = `${p.existing.registryName}.azurecr.io/cbc-azure-worker@sha256:${"e".repeat(64)}`; }],
+    ["U18 image from another repository", (w) => { jc(w).image = `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${NEW}`; }],
+    ["U19 schedule differs from the profile", (w) => { jb(w).after.properties.configuration.scheduleTriggerConfig.cronExpression = "* * * * *"; }],
+    ["U20 provider daily cap raised", (w) => { jc(w).env.find((e) => e.name === "CBC_WORKER_PROVIDER_DAILY_CAP").value = "9999"; }],
+    ["U21 a legacy variable added", (w) => { jc(w).env.push({ name: "SUPABASE_SERVICE_ROLE_KEY", value: "x" }); }],
+    ["U22 platform retries enabled", (w) => { jb(w).after.properties.configuration.replicaRetryLimit = 3; }],
+    ["U23 job moved to the existing environment", (w) => { jb(w).after.properties.environmentId = ids.existingEnvironment; }],
+    ["U24 schema evidence tag removed", (w) => { delete jb(w).after.tags.schemaEvidenceSha256; }],
+    ["U25 delta changes the evidence tag", (w) => { jb(w).delta.push({ path: "tags.schemaEvidenceSha256", propertyChangeType: "Modify" }); }],
+    ["U26 delta changes the schedule", (w) => { jb(w).delta.push({ path: "properties.configuration.scheduleTriggerConfig.cronExpression", propertyChangeType: "Modify" }); }],
+    ["U27 delta changes an environment variable", (w) => { jb(w).delta[0].children[0].children.push({ path: "env", propertyChangeType: "Array", children: [{ path: "4", propertyChangeType: "Modify", children: [{ path: "value", propertyChangeType: "Modify" }] }] }); }],
+    ["U28 delta changes the secrets", (w) => { jb(w).delta.push({ path: "properties.configuration.secrets", propertyChangeType: "Modify" }); }],
+    ["U29 delta changes the identity block", (w) => { jb(w).delta.push({ path: "identity.userAssignedIdentities", propertyChangeType: "Modify" }); }],
+    ["U30 delta replaces the whole container", (w) => { jb(w).delta[0] = { path: "properties.template.containers", propertyChangeType: "Modify" }; }],
+    ["U31 delta does not change the image", (w) => { jb(w).delta = [{ path: "properties.provisioningState", propertyChangeType: "NoEffect" }]; }],
+    ["U32 no delta at all", (w) => { delete jb(w).delta; }],
+    ["U33 what-if not succeeded", (w) => { w.status = "Failed"; }],
+    ["U34 a warning diagnostic", (w) => { w.diagnostics.push({ level: "Warning", code: "X" }); }],
+    ["U35 potential changes it could not evaluate", (w) => { w.potentialChanges.push({ resourceId: ids.workerJob }); }],
+    ["U36 duplicate entry for the job", (w) => { w.changes.push(clone(jb(w))); }],
+    ["U37 change outside the resource group", (w) => { w.changes.push({ resourceId: "/subscriptions/x/resourceGroups/other/providers/Microsoft.App/jobs/j", changeType: "NoChange" }); }],
+    ["U38 secret-looking material in the what-if", (w) => { jc(w).env.push({ name: "CBC_WORKER_DATABASE_URL", value: "postgres://u:hunter2@h/db" }); }],
+  ];
+  for (const [name, edit] of negatives) {
+    let problems = [], threw = null;
+    try { problems = urun(mutate(updWhatIf, edit)); } catch (e) { threw = e; }
+    check(name + " -> refused", threw === null && problems.length > 0, threw ? "test threw: " + threw.message : "");
+  }
+  check("U40 refused without an image digest", urun(updWhatIf(), { imageDigest: undefined }).length > 0);
+  check("U41 refused with --enabled false", urun(updWhatIf(), { enabled: false }).length > 0);
+  check("U42 refused with a principal ID (no role assignment may change)", urun(updWhatIf(), { principalId: WORKER_PID }).length > 0);
+  check("U43 refused with schema evidence (activation input, not an update input)", urun(updWhatIf(), { schemaEvidence: EVIDENCE }).length > 0);
+  check("U44 refused with live-target evidence", urun(updWhatIf(), { liveTarget: liveTargetFor(EVIDENCE, WORKER_PID) }).length > 0);
+  check("U45 refused with a broken compiled template", urun(updWhatIf(true), { compiledTemplate: cwork((t) => { cjob(t).configuration.secrets[0].name = "other"; }) }).length > 0);
+  check("U46 refused with an incomplete profile", checkWhatIf(placeholderProfile, updWhatIf(), { component: "worker-image-update", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+  check("U47 the plain worker component still refuses the image-update Modify",
+    checkWhatIf(p, updWhatIf(), { component: "worker", enabled: true, imageDigest: NEW, principalId: WORKER_PID, schemaEvidence: EVIDENCE, liveTarget: liveTargetFor(EVIDENCE, WORKER_PID), now: EV_NOW }).problems.length > 0);
+  check("U48 web-cutover refuses the worker image update", checkWhatIf(p, updWhatIf(), { component: "web-cutover", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+}
 console.log(`\n=== Gate 008D clean-start what-if guard: ${passed} passed, ${failed} failed ===`);
 process.exitCode = failed ? 1 : 0;

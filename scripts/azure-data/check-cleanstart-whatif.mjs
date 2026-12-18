@@ -18,6 +18,9 @@
 //   --component web-cutover (Gate 020F, S9 runbook step 4.3): a what-if of azure-only-web.bicep that MODIFIES the existing web
 //   app for the custom domain. Expectations come from the profile's `cutover` section (origin, hostname, certificate
 //   name, minReplicas); needs --enabled true, --image-digest and, for real what-if output, --compiled-template.
+//   --component worker-image-update (Gate 020H): a what-if of azure-url-worker-job.bicep that MODIFIES only the image
+//   of the existing, already activated worker job. Needs --enabled true, --image-digest (the new worker digest) and,
+//   for real what-if output, --compiled-template; refuses --principal-id and schema/live-target evidence.
 //   node scripts/azure-data/check-cleanstart-whatif.mjs --compiled-drift --web <web.arm.json> --worker <worker.arm.json> --network <net.arm.json>
 import { readFileSync } from "node:fs";
 import { checkSchemaEvidence, isMain } from "./check-schema-evidence.mjs";
@@ -241,13 +244,9 @@ export function flattenDelta(delta, prefix = "") {
 // still pass every web-app invariant (identity, secrets, registry, environment, ingress, env allowlist) with the
 // cutover origin and replica count. Nothing is created, deleted or changed elsewhere; the web identity must be
 // present and unchanged, so no new identity or role assignment can ride along.
-export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk }) {
-  const problems = [];
-  const need = (cond, msg) => { if (!cond) problems.push(msg); };
-  need(p.cutover && typeof p.cutover === "object", "the profile has no cutover section");
-  if (!p.cutover) return problems;
-  need(enabled === true, "web-cutover is only defined with --enabled true");
-  need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required");
+// The what-if envelope both update modes require: succeeded, no error, nothing it could not evaluate, informational
+// diagnostics only, a changes array, and no secret-looking material anywhere in the document.
+function updateEnvelopeProblems(result, need) {
   need(result?.status === "Succeeded", `what-if status is ${result?.status ?? "missing"}`);
   need(!result?.error, "what-if returned an error");
   need((result?.potentialChanges ?? []).length === 0, "what-if reported potential changes it could not evaluate");
@@ -255,6 +254,16 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
   need(Array.isArray(result?.changes), "what-if has no changes array");
   const text = JSON.stringify(result ?? {});
   for (const re of SECRETISH) need(!re.test(text), "what-if output contains secret-looking material; do not attach it anywhere");
+}
+
+export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk }) {
+  const problems = [];
+  const need = (cond, msg) => { if (!cond) problems.push(msg); };
+  need(p.cutover && typeof p.cutover === "object", "the profile has no cutover section");
+  if (!p.cutover) return problems;
+  need(enabled === true, "web-cutover is only defined with --enabled true");
+  need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required");
+  updateEnvelopeProblems(result, need);
 
   const ids = expectedIds(p);
   const cut = p.cutover;
@@ -312,6 +321,51 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
   return problems;
 }
 
+// ------------------------------------------------------------------------------- worker image update (Gate 020H)
+// The only accepted what-if for redeploying the already activated worker job with a new image: ONE Modify of the
+// existing job whose only property change is the container image. The worker identity must be present and unchanged,
+// every other entry (role assignments included) NoChange or Ignore, and the predicted job must still pass every job
+// invariant with the new digest. The job must keep a schema-evidence tag from its activation; the delta allowlist
+// means the tag, schedule, caps, secrets and environment cannot change here. A change that needs new schema, new
+// caps or a new schedule is not an image update and goes through the full worker stage.
+export function checkWorkerImageUpdate(p, result, { enabled, imageDigest, compiledOk }) {
+  const problems = [];
+  const need = (cond, msg) => { if (!cond) problems.push(msg); };
+  need(enabled === true, "worker-image-update is only defined with --enabled true");
+  need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required");
+  updateEnvelopeProblems(result, need);
+
+  const ids = expectedIds(p);
+  const changes = Array.isArray(result?.changes) ? result.changes : [];
+  const seen = new Set();
+  let job = null, identity = null;
+  for (const c of changes) {
+    const id = c?.resourceId;
+    need(!seen.has(lc(id)), `duplicate change for one resource ID: ${id}`);
+    seen.add(lc(id));
+    need(typeof id === "string" && lc(id).startsWith(lc(ids.rg) + "/"), `change outside ${p.resourceGroup}: ${id ?? "(no id)"}`);
+    if (lc(id) === lc(ids.workerJob)) { job = c; continue; }
+    if (lc(id) === lc(ids.workerIdentity)) identity = c;
+    need(["NoChange", "Ignore"].includes(c?.changeType), `${c?.changeType ?? "unknown"} is not allowed in a worker image update (only a Modify of ${p.worker.workerJobName}): ${id}`);
+  }
+  need(identity && ["NoChange", "Ignore"].includes(identity.changeType), "the worker identity " + p.worker.workerIdentityName + " must be present and unchanged");
+  need(job?.changeType === "Modify", `the worker job ${p.worker.workerJobName} must be a Modify of the existing job, found ${job?.changeType ?? "no entry for it"}`);
+  if (job?.changeType !== "Modify") return problems;
+
+  problems.push(...checkWorkerJob(p, ids, job.after, imageDigest, compiledOk));
+  need(DIGEST.test(String(job.after?.tags?.schemaEvidenceSha256 ?? "")), "the job must keep the schemaEvidenceSha256 tag from its activation");
+
+  // Property-level allowlist: the image and nothing else. NoEffect entries are what-if noise and change nothing.
+  need(Array.isArray(job.delta), "the worker job Modify has no delta to check");
+  const leaves = flattenDelta(job.delta);
+  for (const leaf of leaves) {
+    need(leaf.type === "NoEffect" || (leaf.path === "properties.template.containers.0.image" && leaf.type === "Modify"),
+      `property change not allowed in a worker image update: ${leaf.type ?? "?"} ${leaf.path}`);
+  }
+  need(leaves.some((l) => l.path === "properties.template.containers.0.image" && l.type === "Modify"), "the delta does not change the image; there is nothing to update");
+  return problems;
+}
+
 export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId, schemaEvidence, liveTarget, compiledTemplate, schemaMaxAgeHours = 24, now = Date.now() }) {
   if (component === "web-cutover") {
     const problems = validateProfile(p, { requireComplete: true });
@@ -325,6 +379,19 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     if (principalId !== undefined && principalId !== null) problems.push("--principal-id is not used by web-cutover (no role assignment may change)");
     if (problems.length) return { problems, summary: [] };
     return { problems: checkWebCutover(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
+  }
+  if (component === "worker-image-update") {
+    const problems = validateProfile(p, { requireComplete: true });
+    let compiledOk = false;
+    if (compiledTemplate !== undefined) {
+      const cp = checkCompiledWorkerJob(compiledTemplate);
+      for (const x of cp) problems.push("compiled template: " + x);
+      compiledOk = cp.length === 0;
+    }
+    if (principalId !== undefined && principalId !== null) problems.push("--principal-id is not used by worker-image-update (no role assignment may change)");
+    if (schemaEvidence !== undefined || liveTarget !== undefined) problems.push("schema and live-target evidence belong to the worker activation, not an image update; the job's existing evidence tag must stay unchanged");
+    if (problems.length) return { problems, summary: [] };
+    return { problems: checkWorkerImageUpdate(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
   }
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
@@ -715,7 +782,7 @@ if (isMain(import.meta.url)) {
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|web-cutover|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|web-cutover|worker|worker-image-update|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),

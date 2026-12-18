@@ -2,65 +2,56 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020D"
-branch: "gate-020d-state-reconciliation"
-base_commit: "5fe83b038fe9f488bc164e9413dfef7eee475986"   # master after the PR #71 merge
-head_commit: "292f0bd50cc3f895666f9b1477ea7ebc78e8848f"   # the reconciliation commit; this handoff commit sits on top, so status stays in_progress
+gate: "020E-020G (S9 cutover gaps G1-G3), 004E"
+branch: "gate-020g-master-image-plan"   # this file; the other branches are listed under delegated_actions
+base_commit: "89ac59d"   # master
+head_commit: "a7db7c1"   # the G3 plan commit; this handoff commit sits on top, so status stays in_progress
 date: "2026-12-17"
 summary: >-
-  Docs-only Gate 020D, scoped by the founder on 2026-12-17 (keep schema_version 4; list only gate branches; run a
-  read-only Dependabot alert count). Reconciles .agents/state.yaml with origin/master at 5fe83b0: the 13 merges since
-  PR #42 with tree-identity evidence, the 15 open gate PR branches, Gates 020A-020D, AGENTS.md section 20A, re-checked
-  blockers (two added), the Dependabot count and updated unverified items. Adds the gate document. The previous
-  checkpoint (Gate 020C) is on master in docs/gates/gate-020c-cutover-docs.md and in git history.
+  Founder finish-line brief, 2026-12-17. Gate 004E: PR #73 merged into gate-008b-azure-oidc-foundation by the
+  founder's explicit instruction (merge f57b3aa); the triage doc is on its own draft PR #74. S9 runbook gaps: G2
+  template custom domain (#75), G1 guard web-cutover mode (#76), G3 plan for images built from master (#77). Next.js
+  16.4.1 (004E step 1) is a dependency change: listed, NOT installed, awaiting founder approval.
 changed_files:
-  - .agents/state.yaml
-  - docs/gates/gate-020d-state-reconciliation.md
-  - .agents/claude-handoff.yaml
+  - "#74: docs/gates/gate-004e-dependency-triage.md"
+  - "#75: infra/azure/hosting/azure-only-web.bicep, scripts/azure-auth/test-azure-web-iac.mjs, docs/gates/gate-020e-web-custom-domain.md"
+  - "#76: scripts/azure-data/check-cleanstart-whatif.mjs, scripts/azure-data/test-cleanstart-whatif.mjs, infra/azure/cleanstart/cutover-profile.json, docs/gates/gate-020f-whatif-cutover-guard.md"
+  - "#77: docs/gates/gate-020g-master-image-plan.md, .agents/claude-handoff.yaml"
 commands_run:
-  - "git switch -c gate-020d-state-reconciliation origin/master (5fe83b0)"
-  - "node scripts/state-reconcile/cli.ts --check on master before editing: consistent (the reconciler never adds new merges)"
-  - "git log --first-parent 29e98c3..origin/master; per merge: parents, merge-base --is-ancestor, git diff <head> <merge> (all empty)"
-  - "gh pr view / gh pr list (titles, heads, draft state, merger); gh api rules/branches/master and rulesets/26909176 (read-only)"
-  - "gh api repos/.../dependabot/alerts?state=open (read-only, founder-approved): 136 open, 4 on postcss"
-  - "git grep on master, PR #58's branch and d43dc43 for the TLS blocker; git ls-tree for migrations and Dockerfiles"
-  - "node scripts/state-reconcile/cli.ts --write on a scratch copy; data-identical parse check; canonical copy adopted"
-  - "node scripts/state-reconcile/cli.ts --check: consistent, exit 0"
-  - "git diff --cached --check: exit 0; git commit -F <message file>: 292f0bd (state and gate doc), 80aa528 (handoff)"
-  - "git push -u origin gate-020d-state-reconciliation (new branch); gh pr create --draft --base master: PR #72"
+  - "gh pr ready 73; gh pr merge 73 --merge --admin --match-head-commit 0c846678fd8cb19b62c74ad00a6bb182d9e91dd1 (founder instruction naming the action)"
+  - "az bicep build / az bicep lint (offline compile only, no sign-in)"
+  - "node test scripts listed under validation; npm view (registry metadata, read-only)"
 validation:
-  build: "not run: docs and state only"
   results:
-    - "PASS YAML parse: schema 4, 31 merged PRs, 32 merged branches, 19 unmerged, 37 gates, 10 blockers"
-    - "PASS state-reconcile --check: \"state\": \"consistent\", \"errors\": [] (exit 0)"
-    - "PASS Gate 005E state reconcile: 22 passed, 0 failed"
-    - "PASS Gate 005A orchestrator: 21 passed, 0 failed"
-    - "PASS 120 cited SHAs exist except 7ec9019, b192977, 7973f0e (already recorded as not in this clone)"
-    - "PASS git diff --cached --check; no secret-like text"
+    - "Azure-only web IaC: 46 contract checks passed; 17 safety mutations detected; 0 Azure calls (#75)"
+    - "Compiled Azure web and worker ARM contracts passed (10 guarded resources, no Azure calls) (#75)"
+    - "compiled templates match the what-if guard: 4 web and 2 worker role assignments bound (#75)"
+    - "Gate 008D clean-start what-if guard: 273 passed, 0 failed (#76; 236 before)"
+    - "Azure scan creation: 52 passed, 0 failed; scan read boundary: 33 passed, 0 failed; scan UI: 67 passed (#73 merge check)"
   not_exercised:
-    - "npm run build (docs and state only)"
+    - "Any real Azure what-if of the new template or guard mode (founder-only)"
+    - "test-worker-job-iac.mjs: fails locally on Windows on the unchanged base too; CI passed on gate-008b"
+    - "Docker container smoke test (local Docker engine returned 500)"
 git_status_short: ""
-git_diff_stat: ".agents/state.yaml | 389 +-; docs/gates/gate-020d-state-reconciliation.md | 78 +; .agents/claude-handoff.yaml (this checkpoint)"
+git_diff_stat: "docs/gates/gate-020g-master-image-plan.md | new; .agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits:
-    - "292f0bd50cc3f895666f9b1477ea7ebc78e8848f"
-    - "80aa528"
-  pushed_branch: "gate-020d-state-reconciliation"
-  pushed_head: "80aa528"   # pushed 2026-12-17; this handoff update follows it
-  draft_pr:
-    number: "72"
-    url: "https://github.com/wberytech-stack/checkbeforeclick/pull/72"
-    is_draft: true     # must stay true; ready-for-review is founder-only
+  local_commits: ["fcaafa6 (#74)", "5f40645 (#75)", "be2bc0a (#76)", "a7db7c1 (#77)"]
+  pushed_branches: ["gate-004e-triage-doc", "gate-020e-web-custom-domain", "gate-020f-whatif-cutover-guard", "gate-020g-master-image-plan"]
+  draft_prs:
+    - {number: "74", base: "gate-008b-azure-oidc-foundation", is_draft: true}
+    - {number: "75", base: "gate-008b-azure-oidc-foundation", is_draft: true}
+    - {number: "76", base: "gate-008b-azure-oidc-foundation", is_draft: true}
+    - {number: "77", base: "master", is_draft: true}
+  founder_instructed_actions: ["PR #73 marked ready and merged with --admin into gate-008b-azure-oidc-foundation: f57b3aa"]
 founder_only_actions_requested:
-  - "Merge this PR (merge approval acknowledging Vercel, section 20)"
-review_changes: []        # AGENTS.md section 6.4 - each: { id: "", status: addressed | deferred, commit: "", note: "" }
-deferred_review_items: [] # out of scope, founder-only, or ambiguous - not implemented
-state_yaml_discrepancies: []   # this gate reconciles them; see docs/gates/gate-020d-state-reconciliation.md
+  - "Approve the next 16.4.1 / eslint-config-next 16.4.1 dependency change (section 13)"
+  - "Merges, #58 close, #59 conflict resolution, image builds and deployments in docs/gates/gate-020g-master-image-plan.md"
+review_changes: []
+deferred_review_items: []
+state_yaml_discrepancies: []
 could_not_do:
-  - "Re-verify the 003R local head 7ec9019, 003S (b192977) and 003U (7973f0e): the commits are not in this clone and GitHub has no branch for 003S or 003U. Kept with their 2026-10-16 date and marked unverified."
+  - "Next.js 16.4.1 install: needs founder approval first (section 13)"
 risks_or_findings:
-  - "136 open Dependabot alerts (6 critical, 50 high) against Gate 004D's single deferred PostCSS alert. Nothing remediated (section 13); triage is a founder decision."
-  - "The state-reconcile PR job is off (CBC_STATE_RECONCILE_PR not 'enabled'), and the reconciler never records new merges, so state.yaml will drift again after each merge unless a gate updates it."
-  - "How the staging app ca-cbc-web-stg-cc-001 came to exist is not recorded on master."
-  - "Before writing, the agent wrongly described PRs #60 and #61 as non-gate PRs; both are gate branches and are included."
-decision_needed_from_founder: "Review and, if satisfied, merge this PR."
+  - "Worker guard accepts only Create: a worker redeploy with a new digest is refused (needs a worker-image-update mode, new gate)"
+  - "Branches 020E/020F use gate-008b as base, not master: the files they change exist only there (section 6.5 deviation, reported)"
+decision_needed_from_founder: "See the numbered list in the checkpoint report."

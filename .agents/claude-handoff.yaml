@@ -4,8 +4,8 @@ project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
 gate: "020O (Security Center account menu: who is signed in)"
 branch: "gate-020o-account-indicator"
-base_commit: "79a88f1"   # master after #86
-head_commit: "79a88f1"   # the gate commit carrying this file sits on top; status stays in_progress
+base_commit: "cd9d98b"   # master after #87, merged into this branch
+head_commit: "d8276ef"   # gate commit; the master merge sits on top, so status stays in_progress
 date: "2026-12-18"
 summary: >-
   The session status route now returns, for a live session only, the person's own display name and email, read under
@@ -44,7 +44,7 @@ delegated_actions:     # AGENTS.md section 6.2 - report every one
   azure_actions_by_agent: []
   azure_actions_by_founder: []
 founder_only_actions_requested:
-  - "Merge draft PR #87 (cutover certificate name) first"
+  - "PR #87 merged into master: cd9d98b (2026-12-18)"
   - "Merge this gate's PR (acknowledging Vercel)"
   - "Deploy the rebuilt web image (agent may build it from master under record item 3)"
 review_changes: []

@@ -84,7 +84,7 @@
     "_note": "Gate 020F (S9 runbook step 4.3): the custom-domain Modify of the existing web app, checked with --component web-cutover. customDomainCertificateName stays empty for the first deployment (Disabled binding); the founder fills it from az containerapp env certificate list once the managed certificate exists. minReplicas 1 is decision P8 (always-on at cutover), founder-confirmed before use.",
     "customDomainName": "checkbeforeclick.com",
     "publicOrigin": "https://checkbeforeclick.com",
-    "customDomainCertificateName": "",
+    "customDomainCertificateName": "mc-cae-cbc-azweb--checkbeforeclick-3119",
     "minReplicas": 1
   },
   "worker": {

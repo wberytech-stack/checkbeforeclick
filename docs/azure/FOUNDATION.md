@@ -309,7 +309,9 @@ Rules:
 
 ## 12. Existing user relink model
 
-Existing users will be relinked by verified normalized email on first Entra login.
+> **Superseded.** Existing Supabase accounts are not migrated or relinked (Gate 008B, founder decision 2026-11-01). The founder confirmed on 2026-12-18 that they were demo accounts, so everyone signs up fresh on Azure. The flow below is kept only as a record of the original plan.
+
+The original plan was to relink existing users by verified normalized email on first Entra login.
 
 Flow:
 
@@ -542,7 +544,7 @@ Must work:
 
 - login
 - signup/provisioning
-- existing user relink
+- existing user relink (superseded: no accounts are migrated, see section 12)
 - organization/user/membership resolution
 - scan submit
 - background processing
@@ -573,7 +575,7 @@ May be deferred:
 |---|---:|---|
 | Cross-tenant data leakage | Blocker | tenant-isolation test suite and staging rehearsal |
 | Broken signup provisioning | High | transactional/idempotent app-layer provisioning |
-| Existing user relink mistake | High | verified email, unique match, audit log |
+| Existing user relink mistake (superseded, see section 12) | High | verified email, unique match, audit log |
 | Service access bypass | High | data-access chokepoint |
 | Worker tenant-context failure | High | reload org from DB by scan_id |
 | Domain/callback misconfig | Medium | staged callback testing |

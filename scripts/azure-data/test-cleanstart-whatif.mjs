@@ -642,12 +642,12 @@ for (const [name, edit] of [
     { path: "properties.template.scale.minReplicas", propertyChangeType: "Modify", before: 0, after: 1 },
     { path: "properties.latestRevisionName", propertyChangeType: "NoEffect" },
   ];
-  const cutWhatIf = (certName = "") => ({
+  const cutWhatIf = (certName = "", before = webAfter()) => ({
     status: "Succeeded", error: null, potentialChanges: [], diagnostics: [],
     changes: [
       { resourceId: ids.webIdentity, changeType: "NoChange" },
       ...GUIDS.map((g) => ({ resourceId: `${ids.registry}/providers/Microsoft.Authorization/roleAssignments/${g}`, changeType: "NoChange" })),
-      { resourceId: ids.webApp, changeType: "Modify", after: cutAfter(certName), delta: cutDelta() },
+      { resourceId: ids.webApp, changeType: "Modify", before, after: cutAfter(certName), delta: cutDelta() },
       { resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001`, changeType: "Ignore" },
     ],
   });
@@ -655,7 +655,7 @@ for (const [name, edit] of [
   const ok = crun(cutWhatIf());
   check("C02 cutover what-if (Disabled binding, new origin, minReplicas 1, new digest) is accepted", ok.length === 0, ok.join("; "));
   const withCert = clone(cp); withCert.cutover.customDomainCertificateName = "mc-cae-cbc-azweb-c-checkbeforeclick-1234";
-  const ok2 = crun(mutate(() => cutWhatIf(withCert.cutover.customDomainCertificateName), (w) => {
+  const ok2 = crun(mutate(() => cutWhatIf(withCert.cutover.customDomainCertificateName, cutAfter("")), (w) => {
     w.changes[5].delta = [{ path: "properties.configuration.ingress.customDomains", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [{ path: "bindingType", propertyChangeType: "Modify" }, { path: "certificateId", propertyChangeType: "Create" }] }] }];
   }), withCert);
   check("C03 later redeploy that restates the SniEnabled binding is accepted", ok2.length === 0, ok2.join("; "));
@@ -707,6 +707,56 @@ for (const [name, edit] of [
     check(name + " -> refused", validateProfile(x, { requireComplete: true }).length > 0);
   }
 }
+// ---------------------------------------------------------------- Gate 020L: a later cutover deploy keeps the certificate binding
+{
+  const cp = clone(p);
+  cp.cutover = { customDomainName: "checkbeforeclick.com", publicOrigin: "https://checkbeforeclick.com", customDomainCertificateName: "", minReplicas: 1 };
+  const NEW = "b".repeat(64);
+  const CERT = "mc-cae-cbc-azweb-c-checkbeforeclick-1234";
+  const certId = (n) => `${ids.newEnvironment}/managedCertificates/${n}`;
+  const state = (binding) => {
+    const a = webAfter();
+    a.properties.template.containers[0].image = `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${NEW}`;
+    a.properties.template.containers[0].env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = cp.cutover.publicOrigin;
+    a.properties.template.scale.minReplicas = 1;
+    a.properties.configuration.ingress.customDomains = binding === undefined ? undefined : [binding];
+    return a;
+  };
+  const sni = (n = CERT) => ({ name: "checkbeforeclick.com", bindingType: "SniEnabled", certificateId: certId(n) });
+  const dis = { name: "checkbeforeclick.com", bindingType: "Disabled" };
+  const imageDelta = () => [{ path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [{ path: "image", propertyChangeType: "Modify" }] }] }];
+  const redeploy = (before, after, delta = imageDelta()) => ({
+    status: "Succeeded", error: null, potentialChanges: [], diagnostics: [],
+    changes: [
+      { resourceId: ids.webIdentity, changeType: "NoChange" },
+      ...GUIDS.map((g) => ({ resourceId: `${ids.registry}/providers/Microsoft.Authorization/roleAssignments/${g}`, changeType: "NoChange" })),
+      { resourceId: ids.webApp, changeType: "Modify", before, after, delta },
+    ],
+  });
+  const withCert = clone(cp); withCert.cutover.customDomainCertificateName = CERT;
+  const lrun = (w, prof) => checkWhatIf(prof, w, { component: "web-cutover", enabled: true, imageDigest: NEW, now: EV_NOW }).problems;
+  const has = (probs, re) => probs.some((x) => re.test(x));
+
+  const ok1 = lrun(redeploy(state(sni()), state(sni())), withCert);
+  check("L01 a later image-only redeploy with the certificate named keeps the SniEnabled binding and is accepted", ok1.length === 0, ok1.join("; "));
+  const ok2 = lrun(redeploy(state(dis), state(dis)), cp);
+  check("L02 a redeploy while the binding is still Disabled, with no certificate named, is accepted", ok2.length === 0, ok2.join("; "));
+  const l03 = lrun(redeploy(state(sni()), state(dis), [{ path: "properties.configuration.ingress.customDomains", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [{ path: "bindingType", propertyChangeType: "Modify" }] }] }]), cp);
+  check("L03 live SniEnabled binding and no certificate in the profile -> refused, naming the certificate to set", has(l03, /set cutover\.customDomainCertificateName to it/) && l03.some((x) => x.includes(CERT)), l03.join("; "));
+  const l04 = lrun(redeploy(state(sni()), state(sni("mc-other"))), { ...clone(cp), cutover: { ...cp.cutover, customDomainCertificateName: "mc-other" } });
+  check("L04 a profile that names a different certificate than the live one -> refused", has(l04, /would switch the certificate/), l04.join("; "));
+  const l05 = lrun(mutate(() => redeploy(state(sni()), state(sni())), (w) => { delete w.changes[5].before; }), withCert);
+  check("L05 no before state on the Modify -> refused (fail closed)", has(l05, /no before state/), l05.join("; "));
+  const l06 = lrun(mutate(() => redeploy(state(sni()), state(sni())), (w) => { w.changes[5].before.properties.configuration.ingress.customDomains.push({ name: "www.checkbeforeclick.com", bindingType: "Disabled" }); }), withCert);
+  check("L06 a live binding for another hostname that the deployment would remove -> refused", has(l06, /binding for www\.checkbeforeclick\.com/), l06.join("; "));
+  const l07 = lrun(mutate(() => redeploy(state(sni()), state(sni())), (w) => { w.changes[5].before.properties.configuration.ingress.customDomains = "x"; }), withCert);
+  check("L07 an unreadable live binding list -> refused", has(l07, /cannot be read/), l07.join("; "));
+  const l08 = lrun(redeploy(state(sni()), state(sni())), cp);
+  check("L08 the same live certificate with no name in the profile -> refused even if the after shape matched", l08.length > 0, l08.join("; "));
+  const ok9 = lrun(redeploy(state(sni().certificateId ? { ...sni(), certificateId: certId(CERT).toUpperCase() } : sni()), state(sni())), withCert);
+  check("L09 certificate IDs compare case-insensitively", ok9.length === 0, ok9.join("; "));
+}
+
 // ---------------------------------------------------------------- Gate 020H: worker image update (gap G4)
 {
   const NEW = "d".repeat(64);

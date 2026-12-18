@@ -2,65 +2,62 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020E-020I (S9 cutover gaps G1-G4, #59 sync), 004E-004G"
-branch: "gate-020g-master-image-plan"   # this file; the other branches are listed under delegated_actions
-base_commit: "89ac59d"   # master
-head_commit: "936bbd2"   # previous checkpoint; this handoff commit sits on top, so status stays in_progress
+gate: "020J (state.yaml after the #59 merge)"
+branch: "gate-020j-state-after-59"
+base_commit: "9710db2"   # master after #77
+head_commit: "9710db2"   # this gate's single commit sits on top, so status stays in_progress
 date: "2026-12-18"
 summary: >-
-  Founder, 2026-12-18 (own words, relayed from the founder's other session): "Merge #78 and #79" - done, 04452d1
-  (#78) and d192e52 (#79) on gate-008b. Then, in this session: (1) redeploy prep at d192e52 in a clean worktree,
-  checks only; (2) Next.js past 16.4.4 on a draft PR (#80, 16.4.6); (3) work out #58 close and #59 conflict, draft
-  branch if needed (#81). No close, merge, force-push, image build or Azure change by the agent in this step.
+  2026-12-18, founder approvals in the founder's own words: merge #80 and #81 into gate-008b, close #58, then merge #59
+  (acknowledging Vercel) and #77 into master with --admin past the one-approval ruleset. All done; <M> = 0645f0e (the #59
+  merge). Redeploy checks rerun at <M> in a clean worktree: pass. state-reconcile then failed on both master pushes because
+  state.yaml recorded gate-008b at 1850627, not the merged head abd5e5f; Gate 020J ("Yes, fix the state file") corrects it.
 changed_files:
-  - "#80: package.json, package-lock.json, docs/gates/gate-004g-next-16-4-6.md"
-  - "#81: merge commit 94d67ec (master into gate-008b); conflict only in .agents/claude-handoff.yaml, master's version kept"
-  - "#77: docs/gates/gate-020g-master-image-plan.md, .agents/claude-handoff.yaml"
+  - ".agents/state.yaml: gate-008b moved to merged_branches_on_master by the reconciler (head abd5e5f, merge 0645f0e); #58 close; merged PRs #72, #59, #77; blockers azure-code-not-on-master and s9-cutover-gaps updated"
+  - ".agents/claude-handoff.yaml (this file)"
+  - "docs/gates/gate-020j-state-after-59.md"
 commands_run:
-  - "gh pr ready 78/79 && gh pr merge 78/79 --merge --match-head-commit <head> (founder approval naming the merges)"
-  - "git worktree add --detach <scratchpad>/wt-d192e52 d192e52; npm ci --ignore-scripts; 52 offline CI node/tsc commands; eslint; CBC_AZURE_ONLY_MODE=1 npm run build; az bicep build/lint (offline); --compiled-drift; validate-compiled-iac on the compiled templates"
-  - "npm install --save-exact next@16.4.6 (founder-approved, section 13); npm audit --package-lock-only (read-only)"
-  - "git merge --no-ff origin/master on gate-020i-pr59-master-sync; git checkout --theirs .agents/claude-handoff.yaml; git merge-tree simulations"
+  - "gh pr ready 80/81 && gh pr merge 80/81 --merge --match-head-commit <head> (into gate-008b)"
+  - "gh pr close 58 --comment 'Superseded by #59: ...'"
+  - "gh pr ready 59 && gh pr merge 59 --merge --admin --match-head-commit abd5e5f...; gh pr ready 77 && gh pr merge 77 --merge --admin --match-head-commit fb51a84..."
+  - "git worktree add --detach <scratchpad>/wt-M 0645f0e; npm ci --ignore-scripts; 52 offline CI commands; eslint; CBC_AZURE_ONLY_MODE=1 npm run build; az bicep build/lint (offline); --compiled-drift; validate-compiled-iac; standalone probes on 127.0.0.1:3919 (stopped)"
+  - "gh api deployments / gh run list / gh run view --log-failed (read-only)"
+  - "node scripts/state-reconcile/cli.ts --check / --write; test-reconcile.ts; test-orchestrator.ts"
 validation:
   results:
-    - "d192e52 clean worktree: 51/52 offline CI commands pass; Azure-only build passes on retry (Next 16.4.1 agent stop); lint 11 errors/4 warnings (pre-existing)"
-    - "d192e52: bicep build and lint clean; compiled drift OK (4 web, 2 worker role assignments; network 6 resources); compiled web and worker ARM contracts passed (10 guarded resources)"
-    - "test-worker-job-iac.mjs: 44 checks, 25 mutations pass on an LF copy of d192e52; the local failure is CRLF line endings only"
-    - "#80 (16.4.6): only next, @next/env, @next/swc-* change; npm audit no longer lists next (48 -> 47); 51/52 tests and lint identical to d192e52; build passes first run; standalone probes unchanged"
-    - "#81: no code changes vs d192e52; governance files identical to master; 51/52 tests pass; merge-tree: #59 into master clean, #77 after #59 clean, #80 alongside clean"
-    - "#58: 45 of 46 commits already in gate-008b; the last (8641e3b) changes only 008_scan_job_outbox.sql, byte-identical in gate-008b"
+    - "Merges into gate-008b: #80 85b7805, #81 abd5e5f; #58 closed"
+    - "Merges into master: #59 0645f0e (= <M>, parents 89ac59d abd5e5f), #77 9710db2"
+    - "At <M>: next 16.4.6; 51/52 offline CI commands pass (test-worker-job-iac fails only from CRLF on Windows; passes with LF); lint 11 errors/4 warnings (pre-existing); Azure-only build passes first run; bicep build and lint clean; compiled drift OK; compiled web and worker contracts pass; probes unchanged"
+    - "Vercel: 0645f0e and 9710db2 got Preview deployments only; latest Production is still c8c4d6b (2026-10-29)"
+    - "state-reconcile --check: consistent; test-reconcile 22/0; test-orchestrator 21/0"
   not_exercised:
-    - "Docker image builds (local Docker engine returns 500)"
-    - "CI on #80 and #81"
+    - "Docker image builds (local engine returns 500)"
+    - "state-reconcile in CI on this branch (runs on push to master)"
     - "Any Azure what-if, build or deployment (founder-only)"
 git_status_short: ""
-git_diff_stat: ".agents/claude-handoff.yaml (this checkpoint)"
+git_diff_stat: ".agents/state.yaml, .agents/claude-handoff.yaml, docs/gates/gate-020j-state-after-59.md"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["14af2a3 (#80)", "94d67ec (#81)", "this handoff commit (#77)"]
-  pushed_branches: ["gate-004g-next-16-4-6", "gate-020i-pr59-master-sync", "gate-020g-master-image-plan"]
+  local_commits: ["the Gate 020J commit on gate-020j-state-after-59"]
+  pushed_branches: ["gate-020j-state-after-59"]
   draft_prs:
-    - {number: "77", base: "master", is_draft: true}
-    - {number: "80", base: "gate-008b-azure-oidc-foundation", is_draft: true}
-    - {number: "81", base: "gate-008b-azure-oidc-foundation", is_draft: true}
+    - {number: "see PR list", base: "master", is_draft: true}
   founder_instructed_actions:
-    - "PR #73 merged with --admin into gate-008b: f57b3aa (2026-12-17)"
-    - "PRs #74, #75, #76 merged into gate-008b: 1e27f89, e21fbc4, a4bd38c (2026-12-18)"
-    - "PRs #78, #79 marked ready and merged into gate-008b: 04452d1, d192e52 (2026-12-18)"
-    - "next 16.4.6 installed on gate-004g-next-16-4-6 (2026-12-18)"
+    - "PRs #80, #81 merged into gate-008b: 85b7805, abd5e5f (2026-12-18)"
+    - "PR #58 closed as superseded by #59 (2026-12-18)"
+    - "PR #59 merged into master with --admin: 0645f0e (2026-12-18, approval acknowledged Vercel)"
+    - "PR #77 merged into master with --admin: 9710db2 (2026-12-18)"
 founder_only_actions_requested:
-  - "Merge #80 (Next 16.4.6) and #81 (master sync) into gate-008b"
-  - "Close #58 as superseded by #59"
-  - "Merge #59 into master, acknowledging Vercel (section 20); record the merge commit <M>; then merge #77"
-  - "Build both images at <M> (az acr build) and record digests; then the S9 runbook steps (what-if, guards, deploy, DNS)"
+  - "Merge this Gate 020J draft PR into master (acknowledging Vercel; the ruleset needs 1 approval or --admin)"
+  - "Build both images at 0645f0e (020G plan step 11) and record the digests; then the S9 runbook steps"
+  - "Decide PR #62 (still open into gate-008b, which is now merged into master)"
 review_changes: []
 deferred_review_items: []
-state_yaml_discrepancies: []
+state_yaml_discrepancies:
+  - "gate-008b-azure-oidc-foundation recorded at 1850627 while #59 merged head abd5e5f: corrected in this gate"
 could_not_do:
   - "Docker image verification (local engine unavailable)"
 risks_or_findings:
-  - "If #80 merges, d192e52 is no longer the code to build: build at the master merge commit <M> (020G plan step 11)"
-  - ".dockerignore does not exclude .azure-worker-dist/ (output of tsc -p tsconfig.azure-worker.json); build from a clean checkout so it cannot enter the ACR context"
-  - "Next 16.4.1 builds stop once when an AI agent is detected (agent-upgrade check); 16.4.6 is not affected"
-  - "eslint-config-next stays at 16.4.1 while next is 16.4.6 (lint unchanged)"
-  - "#80 and #81 use gate-008b as base (section 6.5 deviation, as before)"
+  - ".dockerignore does not exclude .azure-worker-dist/: build from a clean checkout"
+  - "S9 runbook does not cite --component web-cutover / worker-image-update yet"
+  - "eslint-config-next is 16.4.1 while next is 16.4.6 (lint unchanged)"
 decision_needed_from_founder: "See the numbered list in the checkpoint report."

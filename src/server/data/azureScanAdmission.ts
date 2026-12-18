@@ -63,7 +63,10 @@ FROM outstanding o CROSS JOIN recent r`;
 export type AdmissionDecision = { admit: true } | { admit: false; retryAfterSeconds: number };
 
 function count(value: unknown): number {
-  const n = typeof value === "string" || typeof value === "number" ? Number(value) : NaN;
+  // PostgreSQL COUNT (int8) is returned as canonical decimal text by pg. Do not
+  // coerce blanks, padded values or JavaScript numeric notation into an allowance.
+  const n = typeof value === "number" ? value
+    : typeof value === "string" && /^(?:0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN;
   if (!Number.isSafeInteger(n) || n < 0) throw new Error("Invalid admission count");
   return n;
 }

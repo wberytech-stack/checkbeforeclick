@@ -613,5 +613,99 @@ for (const [name, edit] of [
   const r = spawnSync(process.execPath, [join(d, "check-cleanstart-whatif.mjs"), "--profile", prof, "--component", "worker", "--enabled", "true", "--whatif", wi], { encoding: "utf8" });
   check("W15 what-if CLI from a spaced path refuses an incomplete worker request with exit 1", r.status === 1 && /REFUSE/.test(r.stderr), `status=${r.status} ${r.stderr.slice(0, 200)}`);
 }
+
+// ---------------------------------------------------------------- Gate 020F: web cutover (S9 runbook gap G1)
+{
+  const cp = clone(p);
+  cp.cutover = { customDomainName: "checkbeforeclick.com", publicOrigin: "https://checkbeforeclick.com", customDomainCertificateName: "", minReplicas: 1 };
+  check("C01 committed profile has a valid cutover section", validateProfile(repoProfile, { requireComplete: true }).length === 0 && repoProfile.cutover?.publicOrigin === "https://checkbeforeclick.com");
+  const NEW = "b".repeat(64);
+  const certId = (n) => `${ids.newEnvironment}/managedCertificates/${n}`;
+  const cutAfter = (certName = "") => {
+    const a = webAfter();
+    a.properties.template.containers[0].image = `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${NEW}`;
+    a.properties.template.containers[0].env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = cp.cutover.publicOrigin;
+    a.properties.template.containers[0].env.find((e) => e.name === "AZURE_CLIENT_ID").value = "12345678-1234-4234-8234-123456789012";
+    a.properties.template.scale.minReplicas = cp.cutover.minReplicas;
+    a.properties.configuration.ingress.customDomains = certName
+      ? [{ name: cp.cutover.customDomainName, bindingType: "SniEnabled", certificateId: certId(certName) }]
+      : [{ name: cp.cutover.customDomainName, bindingType: "Disabled" }];
+    return a;
+  };
+  const originIndex = webAfter().properties.template.containers[0].env.findIndex((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN");
+  const cutDelta = () => [
+    { path: "properties.configuration.ingress.customDomains", propertyChangeType: "Create", after: [{ name: "checkbeforeclick.com", bindingType: "Disabled" }] },
+    { path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [
+      { path: "image", propertyChangeType: "Modify" },
+      { path: "env", propertyChangeType: "Array", children: [{ path: String(originIndex), propertyChangeType: "Modify", children: [{ path: "value", propertyChangeType: "Modify" }] }] },
+    ] }] },
+    { path: "properties.template.scale.minReplicas", propertyChangeType: "Modify", before: 0, after: 1 },
+    { path: "properties.latestRevisionName", propertyChangeType: "NoEffect" },
+  ];
+  const cutWhatIf = (certName = "") => ({
+    status: "Succeeded", error: null, potentialChanges: [], diagnostics: [],
+    changes: [
+      { resourceId: ids.webIdentity, changeType: "NoChange" },
+      ...GUIDS.map((g) => ({ resourceId: `${ids.registry}/providers/Microsoft.Authorization/roleAssignments/${g}`, changeType: "NoChange" })),
+      { resourceId: ids.webApp, changeType: "Modify", after: cutAfter(certName), delta: cutDelta() },
+      { resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001`, changeType: "Ignore" },
+    ],
+  });
+  const crun = (w, prof = cp, opts = {}) => checkWhatIf(prof, w, { component: "web-cutover", enabled: true, imageDigest: NEW, now: EV_NOW, ...opts }).problems;
+  const ok = crun(cutWhatIf());
+  check("C02 cutover what-if (Disabled binding, new origin, minReplicas 1, new digest) is accepted", ok.length === 0, ok.join("; "));
+  const withCert = clone(cp); withCert.cutover.customDomainCertificateName = "mc-cae-cbc-azweb-c-checkbeforeclick-1234";
+  const ok2 = crun(mutate(() => cutWhatIf(withCert.cutover.customDomainCertificateName), (w) => {
+    w.changes[5].delta = [{ path: "properties.configuration.ingress.customDomains", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [{ path: "bindingType", propertyChangeType: "Modify" }, { path: "certificateId", propertyChangeType: "Create" }] }] }];
+  }), withCert);
+  check("C03 later redeploy that restates the SniEnabled binding is accepted", ok2.length === 0, ok2.join("; "));
+  const web = (w) => w.changes.find((c) => c.resourceId === ids.webApp);
+  const negatives = [
+    ["C10 the web app is created instead of modified", (w) => { web(w).changeType = "Create"; }],
+    ["C11 the web app is deleted", (w) => { web(w).changeType = "Delete"; delete web(w).after; }],
+    ["C12 a new role assignment rides along", (w) => { w.changes.push(role(ids.registry, ROLE.acrPull, 0)); w.changes[1].resourceId += "x"; }],
+    ["C13 the web identity is modified", (w) => { w.changes[0].changeType = "Modify"; }],
+    ["C14 the web identity is missing", (w) => { w.changes.shift(); }],
+    ["C15 another resource is modified", (w) => { w.changes.push({ resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001x`, changeType: "Modify" }); }],
+    ["C16 origin is not the cutover origin", (w) => { web(w).after.properties.template.containers[0].env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = "https://evil.example"; }],
+    ["C17 minReplicas differs from the profile", (w) => { web(w).after.properties.template.scale.minReplicas = 0; }],
+    ["C18 image is not the approved digest", (w) => { web(w).after.properties.template.containers[0].image = `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${"c".repeat(64)}`; }],
+    ["C19 a second custom domain", (w) => { web(w).after.properties.configuration.ingress.customDomains.push({ name: "www.checkbeforeclick.com", bindingType: "Disabled" }); }],
+    ["C20 wrong hostname", (w) => { web(w).after.properties.configuration.ingress.customDomains[0].name = "checkbeforeclick.co"; }],
+    ["C21 SniEnabled without a certificate name in the profile", (w) => { Object.assign(web(w).after.properties.configuration.ingress.customDomains[0], { bindingType: "SniEnabled", certificateId: certId("x") }); }],
+    ["C22 delta changes an environment variable other than the origin", (w) => { web(w).delta[1].children[0].children[1].children[0].path = "3"; }],
+    ["C23 delta changes the identity block", (w) => { web(w).delta.push({ path: "identity.userAssignedIdentities", propertyChangeType: "Modify" }); }],
+    ["C24 delta changes ingress.allowInsecure", (w) => { web(w).delta.push({ path: "properties.configuration.ingress.allowInsecure", propertyChangeType: "Modify" }); }],
+    ["C25 delta deletes the custom domain binding", (w) => { web(w).delta[0].propertyChangeType = "Delete"; }],
+    ["C26 delta changes the secrets", (w) => { web(w).delta.push({ path: "properties.configuration.secrets", propertyChangeType: "Modify" }); }],
+    ["C27 delta replaces the whole container", (w) => { web(w).delta[1] = { path: "properties.template.containers", propertyChangeType: "Modify" }; }],
+    ["C28 no delta at all", (w) => { delete web(w).delta; }],
+    ["C29 web app moved to the existing environment", (w) => { web(w).after.properties.managedEnvironmentId = ids.existingEnvironment; }],
+    ["C30 insecure ingress", (w) => { web(w).after.properties.configuration.ingress.allowInsecure = true; }],
+    ["C31 what-if not succeeded", (w) => { w.status = "Failed"; }],
+    ["C32 duplicate entry for the web app", (w) => { w.changes.push(clone(web(w))); }],
+    ["C33 change outside the resource group", (w) => { w.changes.push({ resourceId: "/subscriptions/x/resourceGroups/other/providers/Microsoft.App/containerApps/a", changeType: "NoChange" }); }],
+  ];
+  for (const [name, edit] of negatives) {
+    let problems = [], threw = null;
+    try { problems = crun(mutate(cutWhatIf, edit)); } catch (e) { threw = e; }
+    check(name + " -> refused", threw === null && problems.length > 0, threw ? "test threw: " + threw.message : "");
+  }
+  check("C40 refused without an image digest", crun(cutWhatIf(), cp, { imageDigest: undefined }).length > 0);
+  check("C41 refused with --enabled false", crun(cutWhatIf(), cp, { enabled: false }).length > 0);
+  { const noCut = clone(cp); delete noCut.cutover; check("C42 refused when the profile has no cutover section", crun(cutWhatIf(), noCut).length > 0); }
+  check("C43 refused with a principal ID (no role assignment may change)", crun(cutWhatIf(), cp, { principalId: WORKER_PID }).length > 0);
+  check("C44 the plain web component still refuses the cutover Modify", checkWhatIf(cp, cutWhatIf(), { component: "web", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+  for (const [name, edit] of [
+    ["C50 origin not https://<hostname>", (c) => { c.publicOrigin = "https://www.checkbeforeclick.com"; }],
+    ["C51 hostname is the default Azure domain", (c) => { c.customDomainName = "ca-cbc-azweb-cc-001.jollyforest-b640f652.canadacentral.azurecontainerapps.io"; c.publicOrigin = "https://" + c.customDomainName; }],
+    ["C52 minReplicas 2", (c) => { c.minReplicas = 2; }],
+    ["C53 unknown cutover field", (c) => { c.maxReplicas = 3; }],
+    ["C54 upper-case hostname", (c) => { c.customDomainName = "CheckBeforeClick.com"; c.publicOrigin = "https://CheckBeforeClick.com"; }],
+  ]) {
+    const x = clone(cp); edit(x.cutover);
+    check(name + " -> refused", validateProfile(x, { requireComplete: true }).length > 0);
+  }
+}
 console.log(`\n=== Gate 008D clean-start what-if guard: ${passed} passed, ${failed} failed ===`);
 process.exitCode = failed ? 1 : 0;

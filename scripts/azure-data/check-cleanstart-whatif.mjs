@@ -15,6 +15,9 @@
 //   azure-url-worker-job.bicep for worker) at the SAME commit as the what-if. Required when the what-if masks secret
 //   names (`*******`) or omits principalType, as real Azure what-if output does (Gate 020A step 5, 2026-12-16); those
 //   fields are then proven from the template.
+//   --component web-cutover (Gate 020F, S9 runbook step 4.3): a what-if of azure-only-web.bicep that MODIFIES the existing web
+//   app for the custom domain. Expectations come from the profile's `cutover` section (origin, hostname, certificate
+//   name, minReplicas); needs --enabled true, --image-digest and, for real what-if output, --compiled-template.
 //   node scripts/azure-data/check-cleanstart-whatif.mjs --compiled-drift --web <web.arm.json> --worker <worker.arm.json> --network <net.arm.json>
 import { readFileSync } from "node:fs";
 import { checkSchemaEvidence, isMain } from "./check-schema-evidence.mjs";
@@ -95,6 +98,23 @@ export function validateProfile(p, { requireComplete }) {
   problems.push(...validateNetworkProfile(p, protectedKeys));
   if (filled(w.oidcIssuer)) need(/^https:\/\/[a-z0-9.-]+\/(?:[A-Za-z0-9._~-]+\/)+v2\.0$/.test(w.oidcIssuer), "web.oidcIssuer must be an https .../v2.0 issuer");
   if (filled(w.oidcClientId)) need(GUID.test(w.oidcClientId), "web.oidcClientId must be a lowercase GUID");
+  if (p.cutover !== undefined) problems.push(...validateCutoverProfile(p.cutover));
+  return problems;
+}
+
+// Gate 020F (S9 runbook gap G1): the custom-domain cutover of the EXISTING web app. The section is separate from
+// `web`, which still pins the default-domain deployment the app was created with.
+const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+function validateCutoverProfile(c) {
+  const problems = [];
+  const need = (cond, msg) => { if (!cond) problems.push("cutover." + msg); };
+  if (!c || typeof c !== "object") return ["cutover section must be an object"];
+  const known = ["_note", "customDomainName", "publicOrigin", "customDomainCertificateName", "minReplicas"];
+  for (const k of Object.keys(c)) need(known.includes(k), k + " is not a known cutover field");
+  need(HOSTNAME.test(c.customDomainName ?? "") && !/azurecontainerapps\.io$/.test(c.customDomainName ?? ""), "customDomainName must be a lower-case custom hostname");
+  need(c.publicOrigin === "https://" + c.customDomainName, "publicOrigin must be exactly https://<customDomainName>");
+  need(c.customDomainCertificateName === "" || /^[A-Za-z0-9][A-Za-z0-9.-]{0,258}[A-Za-z0-9]$/.test(c.customDomainCertificateName ?? ""), "customDomainCertificateName must be '' (no certificate yet) or a certificate name");
+  need(c.minReplicas === 0 || c.minReplicas === 1, "minReplicas must be 0 or 1 (the template allows nothing else)");
   return problems;
 }
 
@@ -203,7 +223,109 @@ export function principalBinding(value, { param, identityName, identityId, known
 // A new identity's clientId is unknown at what-if time: accept a GUID or an unresolved reference to that identity.
 const identityRef = (v, identityName) => (typeof v === "string" && (GUID.test(v) || (v.startsWith("[") && v.includes(identityName))));
 
+// ------------------------------------------------------------------------------------------- web cutover (Gate 020F)
+// What-if `delta` lists property changes as a tree ({ path, propertyChangeType, children }). Flatten it to leaf
+// paths joined with "." so every changed property can be checked against an explicit allowlist.
+export function flattenDelta(delta, prefix = "") {
+  const out = [];
+  for (const d of Array.isArray(delta) ? delta : []) {
+    const path = prefix ? prefix + "." + String(d?.path ?? "?") : String(d?.path ?? "?");
+    if (Array.isArray(d?.children) && d.children.length > 0) out.push(...flattenDelta(d.children, path));
+    else out.push({ path, type: d?.propertyChangeType });
+  }
+  return out;
+}
+
+// The only accepted what-if for the cutover: ONE Modify of the existing web app, whose property changes are limited to
+// the public origin, the minimum replica count, the image digest and the custom domain binding. The predicted app must
+// still pass every web-app invariant (identity, secrets, registry, environment, ingress, env allowlist) with the
+// cutover origin and replica count. Nothing is created, deleted or changed elsewhere; the web identity must be
+// present and unchanged, so no new identity or role assignment can ride along.
+export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk }) {
+  const problems = [];
+  const need = (cond, msg) => { if (!cond) problems.push(msg); };
+  need(p.cutover && typeof p.cutover === "object", "the profile has no cutover section");
+  if (!p.cutover) return problems;
+  need(enabled === true, "web-cutover is only defined with --enabled true");
+  need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required");
+  need(result?.status === "Succeeded", `what-if status is ${result?.status ?? "missing"}`);
+  need(!result?.error, "what-if returned an error");
+  need((result?.potentialChanges ?? []).length === 0, "what-if reported potential changes it could not evaluate");
+  for (const d of result?.diagnostics ?? []) need(lc(d?.level) === "info", `what-if diagnostic ${d?.level ?? "?"} ${d?.code ?? ""}`.trim());
+  need(Array.isArray(result?.changes), "what-if has no changes array");
+  const text = JSON.stringify(result ?? {});
+  for (const re of SECRETISH) need(!re.test(text), "what-if output contains secret-looking material; do not attach it anywhere");
+
+  const ids = expectedIds(p);
+  const cut = p.cutover;
+  const changes = Array.isArray(result?.changes) ? result.changes : [];
+  const seen = new Set();
+  let web = null, identity = null;
+  for (const c of changes) {
+    const id = c?.resourceId;
+    need(!seen.has(lc(id)), `duplicate change for one resource ID: ${id}`);
+    seen.add(lc(id));
+    need(typeof id === "string" && lc(id).startsWith(lc(ids.rg) + "/"), `change outside ${p.resourceGroup}: ${id ?? "(no id)"}`);
+    if (lc(id) === lc(ids.webApp)) { web = c; continue; }
+    if (lc(id) === lc(ids.webIdentity)) identity = c;
+    need(["NoChange", "Ignore"].includes(c?.changeType), `${c?.changeType ?? "unknown"} is not allowed in the cutover (only a Modify of ${p.web.webAppName}): ${id}`);
+  }
+  need(identity && ["NoChange", "Ignore"].includes(identity.changeType), "the web identity " + p.web.webIdentityName + " must be present and unchanged");
+  need(web?.changeType === "Modify", `the web app ${p.web.webAppName} must be a Modify of the existing app, found ${web?.changeType ?? "no entry for it"}`);
+  if (web?.changeType !== "Modify") return problems;
+
+  // Every invariant of the original deployment, with the cutover origin and replica count.
+  const target = structuredClone(p);
+  target.web.publicOrigin = cut.publicOrigin;
+  target.web.minReplicas = cut.minReplicas;
+  problems.push(...checkWebApp(target, ids, web.after, imageDigest, compiledOk));
+
+  // The custom domain binding: exactly the profile's hostname, Disabled until a certificate is named, then SniEnabled
+  // on that certificate in the web app's own environment.
+  const domains = web.after?.properties?.configuration?.ingress?.customDomains;
+  need(Array.isArray(domains) && domains.length === 1, "exactly one custom domain binding");
+  const dom = (Array.isArray(domains) ? domains[0] : null) ?? {};
+  need(dom.name === cut.customDomainName, "the custom domain must be " + cut.customDomainName);
+  if (cut.customDomainCertificateName === "") {
+    need(dom.bindingType === "Disabled" && !dom.certificateId, "without a certificate name the binding must be Disabled with no certificate");
+  } else {
+    need(dom.bindingType === "SniEnabled", "with a certificate the binding must be SniEnabled");
+    need(lc(dom.certificateId) === lc(`${ids.newEnvironment}/managedCertificates/${cut.customDomainCertificateName}`),
+      "the certificate must be " + cut.customDomainCertificateName + " in " + p.network.environmentName);
+  }
+
+  // Property-level allowlist over the what-if delta. NoEffect entries are what-if noise and change nothing.
+  need(Array.isArray(web.delta), "the web app Modify has no delta to check");
+  const env = envMap((web.after?.properties?.template?.containers ?? [])[0]);
+  const envNames = ((web.after?.properties?.template?.containers ?? [])[0]?.env ?? []).map((e) => e?.name);
+  const allowed = (path, type) => {
+    if (type === "NoEffect") return true;
+    if (path === "properties.template.scale.minReplicas") return ["Modify", "Create"].includes(type);
+    if (path === "properties.template.containers.0.image") return type === "Modify";
+    const m = /^properties\.template\.containers\.0\.env\.(\d+)\.value$/.exec(path);
+    if (m) return type === "Modify" && envNames[Number(m[1])] === "CBC_AZURE_PUBLIC_ORIGIN";
+    if (/^properties\.configuration\.ingress\.customDomains(?:\.\d+)?(?:\.(?:name|bindingType|certificateId))?$/.test(path)) return ["Modify", "Create"].includes(type);
+    return false;
+  };
+  for (const leaf of flattenDelta(web.delta)) need(allowed(leaf.path, leaf.type), `property change not allowed in the cutover: ${leaf.type ?? "?"} ${leaf.path}`);
+  need(env.get("CBC_AZURE_PUBLIC_ORIGIN")?.value === cut.publicOrigin, "the predicted public origin must be " + cut.publicOrigin);
+  return problems;
+}
+
 export function checkWhatIf(p, result, { component, enabled, imageDigest, principalId, schemaEvidence, liveTarget, compiledTemplate, schemaMaxAgeHours = 24, now = Date.now() }) {
+  if (component === "web-cutover") {
+    const problems = validateProfile(p, { requireComplete: true });
+    if (p?.cutover === undefined) problems.push("the profile has no cutover section");
+    let compiledOk = false;
+    if (compiledTemplate !== undefined) {
+      const cp = checkCompiledWebApp(compiledTemplate);
+      for (const x of cp) problems.push("compiled template: " + x);
+      compiledOk = cp.length === 0;
+    }
+    if (principalId !== undefined && principalId !== null) problems.push("--principal-id is not used by web-cutover (no role assignment may change)");
+    if (problems.length) return { problems, summary: [] };
+    return { problems: checkWebCutover(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
+  }
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
   // Gate 020A step 5: real what-if masks secret names and omits principalType. Those fields may then be proven only
@@ -593,7 +715,7 @@ if (isMain(import.meta.url)) {
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|web-cutover|worker|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),

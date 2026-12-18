@@ -93,10 +93,10 @@ The deployment itself is founder-only under sections 8 and 20 and the record's "
 | 5c | agent | HTTPS to `https://ca-cbc-azweb-cc-001.jollyforest-b640f652.canadacentral.azurecontainerapps.io` | `/api/healthz` 200; `/_next/image?url=/x.png&w=64&q=75` **404**; `/azure` 200; `/api/azure/session` 200; `GET` and `POST /api/scan` 404. |
 | — | — | Rollback | Not needed. The command, if ever required, is founder-run: `az containerapp update … --image crcbcprodcc001.azurecr.io/cbc-azure-web@sha256:2e3abf4fa1ae3c54e84040dde0acab0d8bdc8a4c5d81081c81d50b78f8bbd486`. |
 
-### Actions not taken by this agent (founder to confirm)
+### Actions not taken by this agent (founder-confirmed)
 
 - **ACR runs `cx3` and `cx4`.** Two other `az acr build` quick runs of the same tag, `cbc-azure-web:0645f0e…`, ran at 07:05:41 (`cx3`, digest `sha256:1bd4decbc2642969a5d3702ab9143b5673d187430a7f31e894655c4706eeb9fa`) and 07:08:30 (`cx4`, digest `sha256:4a63ced9d39f7e9d918ebe7c071d26559738c6b68c4dcdce8153b937a9f089dc`). Repeat builds give new digests, so the tag now points to `cx5`'s digest.
 - **Revision `--0000001`.** It was created at 07:10:45 with the `cx4` image (`4a63ced9…`), before the founder's update in step 4. It was Healthy, then deactivated when `--0000002` took traffic (`Single` mode).
-- **Who did them.** This agent's only Azure calls were steps 1, 3 and 5. On 2026-12-18 at 07:13 UTC the founder confirmed in their own words (relayed from the founder's other session) that the `cx3` and `cx4` builds were theirs: "Yes, that was me". Asked whether they had also run the update, the founder replied "not sure". The `--0000001` deployment matches the founder's `cx4` image, but who ran it is not confirmed. It is outside this agent's actions, and it was superseded by `--0000002` three minutes later.
+- **Who did them.** This agent's only Azure calls were steps 1, 3 and 5. On 2026-12-18 at 07:13 UTC the founder confirmed in their own words (relayed from the founder's other session) that the `cx3` and `cx4` builds were theirs: "Yes, that was me". Asked whether they had also run the update, the founder replied "not sure". At 07:17 UTC the founder confirmed, in their own words and again relayed, that they also created revision `--0000001` ("Yes, that was me"). It was a founder deployment of the `cx4` image, outside this agent's actions, and it was superseded by `--0000002` three minutes later.
 
 Not touched: the worker job `caj-cbc-urlworker-cc-001`, DNS, Entra, Key Vault, the database, and the other images.

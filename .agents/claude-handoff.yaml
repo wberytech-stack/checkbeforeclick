@@ -2,56 +2,66 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020E-020G (S9 cutover gaps G1-G3), 004E"
+gate: "020E-020H (S9 cutover gaps G1-G4), 004E, 004F"
 branch: "gate-020g-master-image-plan"   # this file; the other branches are listed under delegated_actions
 base_commit: "89ac59d"   # master
-head_commit: "a7db7c1"   # the G3 plan commit; this handoff commit sits on top, so status stays in_progress
-date: "2026-12-17"
+head_commit: "2c07cf7"   # previous checkpoint; this handoff commit sits on top, so status stays in_progress
+date: "2026-12-18"
 summary: >-
-  Founder finish-line brief, 2026-12-17. Gate 004E: PR #73 merged into gate-008b-azure-oidc-foundation by the
-  founder's explicit instruction (merge f57b3aa); the triage doc is on its own draft PR #74. S9 runbook gaps: G2
-  template custom domain (#75), G1 guard web-cutover mode (#76), G3 plan for images built from master (#77). Next.js
-  16.4.1 (004E step 1) is a dependency change: listed, NOT installed, awaiting founder approval.
+  Founder approval 2026-12-18 (own words) of three items only: (1) Next.js 16.4.1 upgrade with full tests and the
+  Azure-only build, (2) merge #74, #75, #76 into gate-008b-azure-oidc-foundation, (3) start G4 (worker guard) as a
+  draft PR. Done: merged 1e27f89 (#74), e21fbc4 (#75), a4bd38c (#76); upgrade on draft PR #78 (4c5b7b0); G4
+  worker-image-update guard mode on draft PR #79 (9cf0d0f). Earlier: #73 merged f57b3aa (founder instruction), G3 plan
+  on draft PR #77. Stopped before images from master, #58/#59/#77, redeploys, DNS, Azure changes and spend.
 changed_files:
-  - "#74: docs/gates/gate-004e-dependency-triage.md"
-  - "#75: infra/azure/hosting/azure-only-web.bicep, scripts/azure-auth/test-azure-web-iac.mjs, docs/gates/gate-020e-web-custom-domain.md"
-  - "#76: scripts/azure-data/check-cleanstart-whatif.mjs, scripts/azure-data/test-cleanstart-whatif.mjs, infra/azure/cleanstart/cutover-profile.json, docs/gates/gate-020f-whatif-cutover-guard.md"
+  - "#78: package.json, package-lock.json, docs/gates/gate-004f-next-16-4-1.md"
+  - "#79: scripts/azure-data/check-cleanstart-whatif.mjs, scripts/azure-data/test-cleanstart-whatif.mjs, docs/gates/gate-020h-worker-image-update.md"
   - "#77: docs/gates/gate-020g-master-image-plan.md, .agents/claude-handoff.yaml"
+  - "merged earlier this session: #74 triage doc, #75 template custom domain, #76 guard web-cutover mode"
 commands_run:
-  - "gh pr ready 73; gh pr merge 73 --merge --admin --match-head-commit 0c846678fd8cb19b62c74ad00a6bb182d9e91dd1 (founder instruction naming the action)"
-  - "az bicep build / az bicep lint (offline compile only, no sign-in)"
-  - "node test scripts listed under validation; npm view (registry metadata, read-only)"
+  - "gh pr ready N && gh pr merge N --merge --match-head-commit <head> for N = 74 (fcaafa6), 75 (5f40645), 76 (be2bc0a) (founder approval naming the merges)"
+  - "npm install --save-exact next@16.4.1 eslint-config-next@16.4.1 (founder-approved, section 13; no update, audit fix or overrides)"
+  - "npm audit --package-lock-only --json (read-only, before and after)"
+  - "52 offline node/tsc commands from .github/workflows before and after the upgrade; npx eslint .; CBC_AZURE_ONLY_MODE=1 npm run build; standalone server probes on 127.0.0.1:3917 (stopped afterwards)"
+  - "node scripts/azure-data/test-cleanstart-whatif.mjs, test-schema-evidence.mjs, test-cleanstart-deployment-contract.mjs, validate-compiled-iac.mjs --self-test"
 validation:
   results:
-    - "Azure-only web IaC: 46 contract checks passed; 17 safety mutations detected; 0 Azure calls (#75)"
-    - "Compiled Azure web and worker ARM contracts passed (10 guarded resources, no Azure calls) (#75)"
-    - "compiled templates match the what-if guard: 4 web and 2 worker role assignments bound (#75)"
-    - "Gate 008D clean-start what-if guard: 273 passed, 0 failed (#76; 236 before)"
-    - "Azure scan creation: 52 passed, 0 failed; scan read boundary: 33 passed, 0 failed; scan UI: 67 passed (#73 merge check)"
+    - "Upgrade: 51 of 52 offline CI commands pass, identical before and after (only test-worker-job-iac fails, Windows-local, pre-existing)"
+    - "Upgrade: eslint findings identical before and after (11 errors, 4 warnings, pre-existing)"
+    - "Upgrade: Azure-only build passes on Next.js 16.4.1 after one retry (Next's agent-upgrade SecurityFatalError stop; suggested 'next upgrade' NOT run)"
+    - "Upgrade: probes /azure 200, /api/healthz 200, /api/azure/session 200, /api/azure/history 401, GET /api/azure/scans/<uuid> 401, POST /api/azure/scans 503, POST /api/scan 404, /_next/image 404, /dashboard 404 (same as 004E)"
+    - "Upgrade: npm audit total 51 -> 48; next critical -> moderate; postcss high -> none"
+    - "G4: Gate 008D clean-start what-if guard: 314 passed, 0 failed (273 before; 41 new U01-U48; refusal reasons checked)"
+    - "G4: schema evidence 40/0; deployment contract passed; compiled ARM self-test passed"
   not_exercised:
-    - "Any real Azure what-if of the new template or guard mode (founder-only)"
-    - "test-worker-job-iac.mjs: fails locally on Windows on the unchanged base too; CI passed on gate-008b"
-    - "Docker container smoke test (local Docker engine returned 500)"
+    - "Docker image builds and container smoke tests (local Docker engine returns 500)"
+    - "CI on #78 and #79 (runs on GitHub)"
+    - "Any real Azure what-if of the new guard modes (founder-only)"
 git_status_short: ""
-git_diff_stat: "docs/gates/gate-020g-master-image-plan.md | new; .agents/claude-handoff.yaml (this checkpoint)"
+git_diff_stat: ".agents/claude-handoff.yaml (this checkpoint)"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["fcaafa6 (#74)", "5f40645 (#75)", "be2bc0a (#76)", "a7db7c1 (#77)"]
-  pushed_branches: ["gate-004e-triage-doc", "gate-020e-web-custom-domain", "gate-020f-whatif-cutover-guard", "gate-020g-master-image-plan"]
+  local_commits: ["4c5b7b0 (#78)", "9cf0d0f (#79)", "this handoff commit (#77)"]
+  pushed_branches: ["gate-004f-next-16-4-1", "gate-020h-worker-image-update", "gate-020g-master-image-plan"]
   draft_prs:
-    - {number: "74", base: "gate-008b-azure-oidc-foundation", is_draft: true}
-    - {number: "75", base: "gate-008b-azure-oidc-foundation", is_draft: true}
-    - {number: "76", base: "gate-008b-azure-oidc-foundation", is_draft: true}
     - {number: "77", base: "master", is_draft: true}
-  founder_instructed_actions: ["PR #73 marked ready and merged with --admin into gate-008b-azure-oidc-foundation: f57b3aa"]
+    - {number: "78", base: "gate-008b-azure-oidc-foundation", is_draft: true}
+    - {number: "79", base: "gate-008b-azure-oidc-foundation", is_draft: true}
+  founder_instructed_actions:
+    - "PR #73 marked ready and merged with --admin into gate-008b-azure-oidc-foundation: f57b3aa (2026-12-17)"
+    - "PRs #74, #75, #76 marked ready and merged into gate-008b-azure-oidc-foundation: 1e27f89, e21fbc4, a4bd38c (2026-12-18)"
+    - "next/eslint-config-next 16.4.1 installed on gate-004f-next-16-4-1 (2026-12-18)"
 founder_only_actions_requested:
-  - "Approve the next 16.4.1 / eslint-config-next 16.4.1 dependency change (section 13)"
-  - "Merges, #58 close, #59 conflict resolution, image builds and deployments in docs/gates/gate-020g-master-image-plan.md"
+  - "Next 16.4.1 is still inside 7 Next.js advisories (16.0.0-16.4.4): a later version is a new dependency decision"
+  - "Optional: set experimental.agentUpgrade false in next.config.ts (stops the build-time advisory network call and agent stop)"
+  - "Merge #78 and #79 into gate-008b; then the remaining 020G plan steps (#58 close, #59 conflict and merge, #77, image builds, deployments, DNS)"
 review_changes: []
 deferred_review_items: []
 state_yaml_discrepancies: []
 could_not_do:
-  - "Next.js 16.4.1 install: needs founder approval first (section 13)"
+  - "Docker image verification of the upgrade (local engine unavailable)"
 risks_or_findings:
-  - "Worker guard accepts only Create: a worker redeploy with a new digest is refused (needs a worker-image-update mode, new gate)"
-  - "Branches 020E/020F use gate-008b as base, not master: the files they change exist only there (section 6.5 deviation, reported)"
+  - "Next 16.4 build stops once when it detects an AI agent on an affected version; per nudge.js CI/Docker builds should not stop (not exercised)"
+  - "npm deduplicated postcss: top-level 8.5.15 -> 8.5.23 and the nested 8.4.31 removed (lifts the Gate 004D deferral); sharp 0.35.6 and nanoid 3.3.20 also moved"
+  - "#78 and #79 use gate-008b as base, not master (section 6.5 deviation, as 020E/020F)"
+  - "#78 and #79 are independent of each other; both base on a4bd38c"
 decision_needed_from_founder: "See the numbered list in the checkpoint report."

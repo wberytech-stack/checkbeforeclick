@@ -95,7 +95,7 @@ Stage S9 of the plan in `docs/azure/gate-008d-cutover-readiness.md` section 6: "
 Undo in this order; each step is a founder action:
 
 1. **DNS:** restore the captured "before" records from step 3.2. With TTL 300, most clients return to Vercel within minutes.
-2. **Web app:** redeploy the previous parameters (default-domain `publicOrigin`, `minReplicas` 0) with the same approval rules as step 4.3. Until then, sign-in on the default domain fails, because the redirect goes to `checkbeforeclick.com`.
+2. **Web app:** redeploy the previous parameters (default-domain `publicOrigin`, `minReplicas` 0) with the same approval rules as step 4.3. Until then, sign-in on the default domain fails, because the redirect goes to `checkbeforeclick.com`. Before the deployment, run the what-if through `node scripts/azure-data/check-cleanstart-whatif.mjs --component web-rollback --profile infra/azure/cleanstart/cutover-profile.json --enabled true --whatif <what-if.json> --image-digest <hex>` (Gate 020K). It accepts only a `Modify` of the web app back to the profile's `web` section: the default origin, `minReplicas` 0, no custom domain binding, and the approved image. The managed certificate stays in the environment; the template never deletes it.
 3. **Entra:** removing the added redirect URI is optional; it is harmless while DNS points at Vercel.
 
 Data created on Azure during the attempt stays in `cbc_cleanstart`; rollback does not delete it.

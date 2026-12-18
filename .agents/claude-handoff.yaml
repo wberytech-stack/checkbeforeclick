@@ -25,18 +25,18 @@ validation:
     - "020L branch: what-if guard 323 passed, 0 failed; the same tests on master's guard give 318/5 (L03-L07), confirming the gap"
   not_exercised:
     - "Any Azure what-if, build or deployment (founder-only); the real what-if shapes of the rollback and of before on a Modify"
-    - "The two branches merged together (each was tested alone)"
+    - "CI on the combined result (tested locally only: 364 passed, 0 failed)"
 git_status_short: ""
 git_diff_stat: "see each PR"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["737628a (020K)", "the 020L commit on this branch"]
+  local_commits: ["737628a (020K)", "325ccbe (020L)", "this follow-up commit (020L)"]
   pushed_branches: ["gate-020k-web-rollback-guard", "gate-020l-keep-certificate-binding"]
   draft_prs:
     - {number: "84", base: "master", is_draft: true}
-    - {number: "this PR (020L)", base: "master", is_draft: true}
+    - {number: "85", base: "master", is_draft: true}
   founder_instructed_actions: []
 founder_only_actions_requested:
-  - "Review and merge PR #84 (020K) and this PR (020L) into master, acknowledging Vercel; rerun the what-if guard tests on master after the second merge"
+  - "Review and merge PR #84 (020K) and PR #85 (020L) into master, acknowledging Vercel; rerun the what-if guard tests on master after the second merge"
   - "Read-only: compare the go-day step 4.3 deployment parameters with the live deployment cbc-azweb-stg-33f2988 (az deployment group show ... --query properties.parameters)"
   - "Decide PR #62 (still open)"
 review_changes: []

@@ -18,6 +18,8 @@
 //   --component web-cutover (Gate 020F, S9 runbook step 4.3): a what-if of azure-only-web.bicep that MODIFIES the existing web
 //   app for the custom domain. Expectations come from the profile's `cutover` section (origin, hostname, certificate
 //   name, minReplicas); needs --enabled true, --image-digest and, for real what-if output, --compiled-template.
+//   Gate 020M: real output also shows the four web role assignments as a principalId Modify; then --principal-id
+//   (the web identity's principal ID from read-only `az identity show`) is required for web-cutover and web-rollback.
 //   --component web-rollback (Gate 020K, S9 runbook section 6): a what-if of azure-only-web.bicep that MODIFIES the
 //   existing web app back to the profile's `web` section: the default-domain origin, its minReplicas and no custom
 //   domain binding. Needs --enabled true, --image-digest and, for real what-if output, --compiled-template.
@@ -237,7 +239,7 @@ export function flattenDelta(delta, prefix = "") {
   for (const d of Array.isArray(delta) ? delta : []) {
     const path = prefix ? prefix + "." + String(d?.path ?? "?") : String(d?.path ?? "?");
     if (Array.isArray(d?.children) && d.children.length > 0) out.push(...flattenDelta(d.children, path));
-    else out.push({ path, type: d?.propertyChangeType });
+    else out.push({ path, type: d?.propertyChangeType, before: d?.before, after: d?.after });
   }
   return out;
 }
@@ -259,7 +261,67 @@ function updateEnvelopeProblems(result, need) {
   for (const re of SECRETISH) need(!re.test(text), "what-if output contains secret-looking material; do not attach it anywhere");
 }
 
-export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk }) {
+// Gate 020M: the real shape of a what-if that MODIFIES the existing web app (captured 2026-12-18 for S9 step 4.3).
+// Azure leaves reference() to the identity, registry and vault unresolved in a Modify, so values that are the same
+// before and after show as a Modify from a literal to an expression; and properties Azure fills in with defaults,
+// which the template does not state, show as a Delete. Each rule below accepts one such leaf only when its before
+// value is the exact literal the expression resolves to (or the exact Azure default), so nothing real can change
+// through it. The predicted app is still checked in full by checkWebApp, which accepts the same expressions.
+const TRAFFIC_DEFAULT = JSON.stringify([{ latestRevision: true, weight: 100 }]);
+export function webModifyShapeAllowed(p, ids, leaf, envNames) {
+  const { path, type, before, after } = leaf;
+  const exprOf = (v) => typeof v === "string" && v.startsWith("[") && v.endsWith("]");
+  if (type === "Modify" && path === "properties.configuration.registries.0.server") {
+    return before === `${p.existing.registryName}.azurecr.io` && exprOf(after) && serverOk(p, ids, after);
+  }
+  let m = /^properties\.configuration\.secrets\.(\d)\.keyVaultUrl$/.exec(path);
+  if (type === "Modify" && m && WEB_SECRETS[Number(m[1])]) {
+    const kvName = p.web[WEB_SECRETS[Number(m[1])].param];
+    return before === `https://${p.existing.keyVaultName}.vault.azure.net/secrets/${kvName}` && exprOf(after) && kvUrlOk(p, ids, after, kvName);
+  }
+  m = /^properties\.template\.containers\.0\.env\.(\d+)\.value$/.exec(path);
+  if (type === "Modify" && m && envNames[Number(m[1])] === "AZURE_CLIENT_ID") {
+    return GUID.test(String(before ?? "")) && lc(after) === lc(`[reference('${ids.webIdentity}', '2023-01-31').clientId]`);
+  }
+  if (type === "Delete" && path === "properties.configuration.ingress.traffic") return JSON.stringify(before) === TRAFFIC_DEFAULT;
+  if (type === "Delete" && path === "properties.configuration.maxInactiveRevisions") return before === 100;
+  if (type === "Delete" && path === "properties.workloadProfileName") return before === "Consumption";
+  if (type === "Delete" && path === "properties.runningStatus") return typeof before === "string";
+  return false;
+}
+
+// Gate 020M: the web app's four existing role assignments, restated by the template, show as a Modify whose only
+// change is principalId from the live GUID to the unresolved reference to the web identity. Accept exactly that,
+// and only for the four expected assignments, when the live GUID equals --principal-id (the web identity's
+// principal ID from read-only `az identity show`). Azure cannot change a role assignment's principal in place.
+function webRoleRefreshProblems(p, ids, c, principalId) {
+  const problems = [];
+  const need = (cond, msg) => { if (!cond) problems.push(msg); };
+  const id = c?.resourceId;
+  const scope = roleScope(id);
+  const expected = [[ids.registry, ROLE.acrPull], [ids.secret(p.web.oidcStateSecretName), ROLE.kvSecretsUser],
+    [ids.secret(p.web.oidcClientKeySecretName), ROLE.kvSecretsUser], [ids.secret(p.web.oidcClientCertSecretName), ROLE.kvSecretsUser]];
+  const bp = c?.before?.properties ?? {};
+  const ap = c?.after?.properties ?? {};
+  const match = scope && expected.find(([s, r]) => lc(s) === lc(scope) && lc(bp.roleDefinitionId) === lc(ids.roleDef(r)));
+  need(Boolean(match), `Modify of an unexpected role assignment: ${id}`);
+  if (!match) return problems;
+  need(lc(ap.roleDefinitionId) === lc(bp.roleDefinitionId), `role assignment at ${scope} would change its role`);
+  need(typeof principalId === "string" && GUID.test(principalId), `role assignment at ${scope} shows a principalId Modify; pass --principal-id (the web identity's principal ID from read-only az identity show) to prove it is unchanged`);
+  need(bp.principalId === principalId, `role assignment at ${scope} is held by ${bp.principalId ?? "nobody"}, not the web identity ${principalId ?? "(not supplied)"}`);
+  const why = principalBinding(ap.principalId, { param: "webIdentityName", identityName: p.web.webIdentityName, identityId: ids.webIdentity });
+  need(why === null, `role assignment at ${scope}: ${why}`);
+  need(!Object.hasOwn(ap, "principalType") || ap.principalType === "ServicePrincipal", `role assignment at ${scope} must target the managed identity (ServicePrincipal)`);
+  need(Array.isArray(c?.delta), `role assignment at ${scope} has no delta to check`);
+  for (const leaf of flattenDelta(c?.delta)) {
+    const ok = (leaf.path === "properties.principalId" && leaf.type === "Modify" && leaf.before === principalId) ||
+      (leaf.path === "properties.principalType" && leaf.type === "NoEffect");
+    need(ok, `role assignment at ${scope}: property change not allowed: ${leaf.type ?? "?"} ${leaf.path}`);
+  }
+  return problems;
+}
+
+export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk, principalId }) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
   need(p.cutover && typeof p.cutover === "object", "the profile has no cutover section");
@@ -280,6 +342,7 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
     need(typeof id === "string" && lc(id).startsWith(lc(ids.rg) + "/"), `change outside ${p.resourceGroup}: ${id ?? "(no id)"}`);
     if (lc(id) === lc(ids.webApp)) { web = c; continue; }
     if (lc(id) === lc(ids.webIdentity)) identity = c;
+    if (c?.changeType === "Modify" && roleScope(id)) { problems.push(...webRoleRefreshProblems(p, ids, c, principalId)); continue; }
     need(["NoChange", "Ignore"].includes(c?.changeType), `${c?.changeType ?? "unknown"} is not allowed in the cutover (only a Modify of ${p.web.webAppName}): ${id}`);
   }
   need(identity && ["NoChange", "Ignore"].includes(identity.changeType), "the web identity " + p.web.webIdentityName + " must be present and unchanged");
@@ -328,8 +391,9 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
   need(Array.isArray(web.delta), "the web app Modify has no delta to check");
   const env = envMap((web.after?.properties?.template?.containers ?? [])[0]);
   const envNames = ((web.after?.properties?.template?.containers ?? [])[0]?.env ?? []).map((e) => e?.name);
-  const allowed = (path, type) => {
+  const allowed = (path, type, leaf) => {
     if (type === "NoEffect") return true;
+    if (webModifyShapeAllowed(p, ids, leaf, envNames)) return true;
     if (path === "properties.template.scale.minReplicas") return ["Modify", "Create"].includes(type);
     if (path === "properties.template.containers.0.image") return type === "Modify";
     const m = /^properties\.template\.containers\.0\.env\.(\d+)\.value$/.exec(path);
@@ -337,7 +401,7 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
     if (/^properties\.configuration\.ingress\.customDomains(?:\.\d+)?(?:\.(?:name|bindingType|certificateId))?$/.test(path)) return ["Modify", "Create"].includes(type);
     return false;
   };
-  for (const leaf of flattenDelta(web.delta)) need(allowed(leaf.path, leaf.type), `property change not allowed in the cutover: ${leaf.type ?? "?"} ${leaf.path}`);
+  for (const leaf of flattenDelta(web.delta)) need(allowed(leaf.path, leaf.type, leaf), `property change not allowed in the cutover: ${leaf.type ?? "?"} ${leaf.path}`);
   need(env.get("CBC_AZURE_PUBLIC_ORIGIN")?.value === cut.publicOrigin, "the predicted public origin must be " + cut.publicOrigin);
   return problems;
 }
@@ -348,7 +412,7 @@ export function checkWebCutover(p, result, { enabled, imageDigest, compiledOk })
 // must pass every original web-app invariant; the web identity must be present and unchanged; nothing is created,
 // deleted or changed elsewhere. The delta may change only the origin value, minReplicas, the image digest, and remove
 // the custom domain binding. The managed certificate is an environment resource and is not touched.
-export function checkWebRollback(p, result, { enabled, imageDigest, compiledOk }) {
+export function checkWebRollback(p, result, { enabled, imageDigest, compiledOk, principalId }) {
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
   need(enabled === true, "web-rollback is only defined with --enabled true");
@@ -366,6 +430,7 @@ export function checkWebRollback(p, result, { enabled, imageDigest, compiledOk }
     need(typeof id === "string" && lc(id).startsWith(lc(ids.rg) + "/"), `change outside ${p.resourceGroup}: ${id ?? "(no id)"}`);
     if (lc(id) === lc(ids.webApp)) { web = c; continue; }
     if (lc(id) === lc(ids.webIdentity)) identity = c;
+    if (c?.changeType === "Modify" && roleScope(id)) { problems.push(...webRoleRefreshProblems(p, ids, c, principalId)); continue; }
     need(["NoChange", "Ignore"].includes(c?.changeType), `${c?.changeType ?? "unknown"} is not allowed in the rollback (only a Modify of ${p.web.webAppName}): ${id}`);
   }
   need(identity && ["NoChange", "Ignore"].includes(identity.changeType), "the web identity " + p.web.webIdentityName + " must be present and unchanged");
@@ -380,8 +445,9 @@ export function checkWebRollback(p, result, { enabled, imageDigest, compiledOk }
   need(Array.isArray(web.delta), "the web app Modify has no delta to check");
   const envNames = ((web.after?.properties?.template?.containers ?? [])[0]?.env ?? []).map((e) => e?.name);
   const env = envMap((web.after?.properties?.template?.containers ?? [])[0]);
-  const allowed = (path, type) => {
+  const allowed = (path, type, leaf) => {
     if (type === "NoEffect") return true;
+    if (webModifyShapeAllowed(p, ids, leaf, envNames)) return true;
     if (path === "properties.template.scale.minReplicas") return type === "Modify";
     if (path === "properties.template.containers.0.image") return type === "Modify";
     const m = /^properties\.template\.containers\.0\.env\.(\d+)\.value$/.exec(path);
@@ -389,7 +455,7 @@ export function checkWebRollback(p, result, { enabled, imageDigest, compiledOk }
     if (/^properties\.configuration\.ingress\.customDomains(?:\.\d+)?(?:\.(?:name|bindingType|certificateId))?$/.test(path)) return ["Delete", "Modify"].includes(type);
     return false;
   };
-  for (const leaf of flattenDelta(web.delta)) need(allowed(leaf.path, leaf.type), `property change not allowed in the rollback: ${leaf.type ?? "?"} ${leaf.path}`);
+  for (const leaf of flattenDelta(web.delta)) need(allowed(leaf.path, leaf.type, leaf), `property change not allowed in the rollback: ${leaf.type ?? "?"} ${leaf.path}`);
   need(env.get("CBC_AZURE_PUBLIC_ORIGIN")?.value === p.web.publicOrigin, "the predicted public origin must be the default domain " + p.web.publicOrigin);
   return problems;
 }
@@ -449,9 +515,9 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
       for (const x of cp) problems.push("compiled template: " + x);
       compiledOk = cp.length === 0;
     }
-    if (principalId !== undefined && principalId !== null) problems.push("--principal-id is not used by web-cutover (no role assignment may change)");
+    if (principalId !== undefined && principalId !== null && !GUID.test(String(principalId))) problems.push("--principal-id must be a lowercase GUID (the web identity's principal ID)");
     if (problems.length) return { problems, summary: [] };
-    return { problems: checkWebCutover(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
+    return { problems: checkWebCutover(p, result, { enabled, imageDigest, compiledOk, principalId }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
   }
   if (component === "web-rollback") {
     const problems = validateProfile(p, { requireComplete: true });
@@ -461,10 +527,10 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
       for (const x of cp) problems.push("compiled template: " + x);
       compiledOk = cp.length === 0;
     }
-    if (principalId !== undefined && principalId !== null) problems.push("--principal-id is not used by web-rollback (no role assignment may change)");
+    if (principalId !== undefined && principalId !== null && !GUID.test(String(principalId))) problems.push("--principal-id must be a lowercase GUID (the web identity's principal ID)");
     if (schemaEvidence !== undefined || liveTarget !== undefined) problems.push("schema and live-target evidence are not used by web-rollback");
     if (problems.length) return { problems, summary: [] };
-    return { problems: checkWebRollback(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
+    return { problems: checkWebRollback(p, result, { enabled, imageDigest, compiledOk, principalId }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
   }
   if (component === "worker-image-update") {
     const problems = validateProfile(p, { requireComplete: true });

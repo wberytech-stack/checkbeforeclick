@@ -2,60 +2,66 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "004E (web app image redeploy log), plus the 2026-12-18 #84/#85 merges and go-day parameter check"
-branch: "gate-004e-web-redeploy-log"
-base_commit: "3571e9b"   # master after #85, merged into this branch
-head_commit: "50a6288"   # last log commit; the master merge and this handoff commit sit on top, so status stays in_progress
+gate: "020M (cutover guard accepts the real what-if shape, S9 step 4.3)"
+branch: "gate-020m-cutover-whatif-shape"
+base_commit: "5a0d3ca"   # master after #83
+head_commit: "5a0d3ca"   # the gate commit carrying this file sits on top; status stays in_progress
 date: "2026-12-18"
 summary: >-
-  Web app ca-cbc-azweb-cc-001 now runs cbc-azure-web@sha256:f29b25364bb44561dfbd20712b3218881663fb617f18fcd177a7f8fe30911a2e
-  (master 0645f0e, Next.js 16.4.6, /_next/image off) on revision --0000002: agent built it (ACR run cx5, record item 3),
-  founder ran az containerapp update, agent post-checks passed (Healthy, 100% traffic, only the image changed, healthz 200,
-  /_next/image 404). Founder confirmed cx3, cx4 and revision --0000001 were theirs. Then, on founder approval naming them
-  and acknowledging Vercel, #84 (020K) and #85 (020L) merged into master with --admin; state-reconcile passes on master.
-  Read-only check of deployment cbc-azweb-stg-33f2988 against runbook step 4.3: see risks_or_findings.
+  The real step 4.3 what-if (custom domain Disabled, origin https://checkbeforeclick.com, minReplicas 1, image f29b2536...)
+  was refused by --component web-cutover: role assignments and app values showed as literal -> unresolved reference()
+  Modifies, and Azure defaults as Deletes. web-cutover and web-rollback now accept exactly those leaves when the before
+  value is the literal the expression resolves to (or the Azure default), and a role-assignment principalId Modify only
+  when the live principal equals --principal-id. The guard now accepts the real what-if. Earlier today: PR #83 merged
+  (5a0d3ca) and PR #62 closed as superseded, both on founder approval.
 changed_files:
-  - "docs/gates/gate-004e-dependency-triage.md: section 6, the redeploy log (draft PR #83)"
+  - "scripts/azure-data/check-cleanstart-whatif.mjs"
+  - "scripts/azure-data/test-cleanstart-whatif.mjs"
+  - "docs/azure/s9-cutover-runbook.md (guard commands for 4.3 and rollback)"
+  - "docs/gates/gate-020m-cutover-whatif-shape.md"
   - ".agents/claude-handoff.yaml (this file)"
 commands_run:
-  - "az containerapp show (read-only) -> settings saved outside the repo"
-  - "az acr build -r crcbcprodcc001 -f Dockerfile.azure-web -t cbc-azure-web:0645f0e54a755b54192ed169b3dd8c3259c0bd84 . (run cx5)"
-  - "az containerapp revision list / show (read-only); HTTPS GETs to the app's default FQDN"
-  - "gh pr ready 84/85 && gh pr merge 84/85 --merge --admin --match-head-commit <head> (founder approval)"
-  - "az deployment group show -g rg-cbc-prod-canadacentral-001 -n cbc-azweb-stg-33f2988 --query properties.parameters (read-only)"
+  - "gh pr ready 83 && gh pr merge 83 --merge --admin --match-head-commit f448d1d25262d78a292ba66a2d7d417da73cc78f (founder approval, Vercel acknowledged)"
+  - "gh pr close 62 --comment \"Superseded: the same fix (b39d73d) and tests reached master via #59.\" (founder approval; branch kept)"
+  - "az account show; az containerapp env show; az containerapp show; az containerapp env certificate list; az identity show (read-only, record item 1)"
+  - "az deployment group what-if -g rg-cbc-prod-canadacentral-001 --template-file infra/azure/hosting/azure-only-web.bicep --parameters @cutover-params.json --no-pretty-print (record item 1)"
+  - "node scripts/azure-data/check-cleanstart-whatif.mjs --component web-cutover ... --compiled-template web.arm.json --principal-id bc547798-548a-4d83-9987-894966dedc16"
 validation:
+  build: "not applicable: guard script and docs only; no application code changed"
   results:
-    - "Revision --0000002 Healthy, RunningAtMaxScale, 100% traffic; settings diff: only containers.0.image"
-    - "HTTPS: /api/healthz 200, /_next/image 404, /azure 200, /api/azure/session 200, /api/scan 404"
-    - "#85 tested on top of #84 before merging: what-if guard 364/0, hosting safety 289/0, reconcile 22/0, tsc clean, other suites pass"
-    - "state-reconcile on master: success at 78c26e0 and 3571e9b"
+    - "test-cleanstart-whatif: 393 passed, 0 failed (was 364)"
+    - "test-hosting-safety 289/0; schema evidence 40/0; deployment contract, web IaC, compiled self-test, compiled drift pass"
+    - "real step 4.3 what-if: accepted by web-cutover (refused before this gate)"
+    - "state-reconcile on master at 5a0d3ca: success"
   not_exercised:
-    - "Sign-in and a scan through the new revision (founder browser check)"
+    - "Post-deployment confirmation that traffic, maxInactiveRevisions and workloadProfileName keep their defaults"
 git_status_short: ""
-git_diff_stat: "docs/gates/gate-004e-dependency-triage.md, .agents/claude-handoff.yaml"
+git_diff_stat: "5 files: guard, guard tests, runbook, gate doc, handoff"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["9bb40a1", "025c51d", "50a6288", "ae6931d (master merge)", "this handoff commit"]
-  pushed_branches: ["gate-004e-web-redeploy-log"]
-  draft_prs:
-    - {number: "83", base: "master", is_draft: true}
+  local_commits: ["the gate 020M commit"]
+  pushed_branches: ["gate-020m-cutover-whatif-shape"]
+  draft_prs: []
   founder_instructed_actions:
-    - "PR #84 merged into master with --admin: 78c26e0 (2026-12-18)"
-    - "PR #85 merged into master with --admin: 3571e9b (2026-12-18)"
+    - "PR #83 merged into master with --admin: 5a0d3ca (2026-12-18)"
+    - "PR #62 closed with the superseded comment; branch agent/strict-azure-scan-status-20261123 kept at 34493b6"
   azure_actions_by_agent:
-    - "read-only show/list (record item 1); az acr build run cx5 (record item 3); read-only post-checks (record item 5)"
-  azure_actions_by_founder:
-    - "ACR runs cx3, cx4; revision --0000001 (07:10:45); az containerapp update -> revision --0000002 (07:13:52)"
+    - "read-only show/list and one what-if (record item 1); see the gate doc's log"
+  azure_actions_by_founder: []
+founder_decisions_recorded:
+  - "2026-12-18: start gate 020M; waive S9 entry criteria 1 (7-day cost), 2 (S5/S6 browser checks) and 5 (020A findings) for today's cutover; minReplicas 1 (P8)"
 founder_only_actions_requested:
-  - "Merge draft PR #83 (redeploy log) into master"
-  - "Close PR #62 as superseded (its fix b39d73d and tests reached master via #59)"
-  - "az logout when the Azure session work ends (record: credential ended with az logout)"
-  - "Remaining S9 entry criteria and the go-day steps (runbook sections 3-5)"
+  - "Merge the 020M PR into master (acknowledging Vercel)"
+  - "Step 4.1: Cloudflare TXT asuid.checkbeforeclick.com = D29B5550D07E96935603805FEF2B251EB16BD4126E4CBB4E2E7E8FADCA826585"
+  - "Step 4.2: Entra, add redirect URI https://checkbeforeclick.com/auth/callback to app a92a9678-07a2-427e-8c42-21c1b82445cc"
+  - "Step 4.3: az deployment group create with the step 4.3 parameters (after a fresh what-if from master passes the guard)"
+  - "Step 4.4: Cloudflare A checkbeforeclick.com -> 20.175.198.217, DNS only (grey cloud), replacing the Vercel records"
+  - "Step 4.5: bind the managed certificate (az containerapp hostname bind ... --validation-method HTTP)"
+  - "Vercel: keep the project untouched until the cutover is stable (rollback path); retirement is a later docs-only gate"
 review_changes: []
 deferred_review_items: []
 state_yaml_discrepancies: []
-could_not_do:
-  - "Compare with 'go-day step 10' of the cutover plan: no such document or step is in the repository; compared with runbook step 4.3 instead"
+could_not_do: []
 risks_or_findings:
-  - "Deployment cbc-azweb-stg-33f2988 still records webImageSha256 2e3abf4f... because the redeploy used az containerapp update, not the template. Go-day must pass webImageSha256=f29b2536... explicitly; reusing the old parameters would roll the image back (Next 16.4.1-era code, /_next/image on)."
-  - "Go-day step 4.3 changes vs the last deployment: publicOrigin -> https://checkbeforeclick.com, minReplicas 0 -> 1 (P8, founder to confirm), customDomainName=checkbeforeclick.com, customDomainCertificateName='' on the first deployment; the other 14 parameters stay the same."
-  - ".dockerignore does not exclude .azure-worker-dist/: build from a clean checkout"
+  - "Between 4.3 and 4.4 sign-in only works on the new domain; between 4.4 and 4.5 the apex has no valid HTTPS. Run 4.3-4.5 back to back."
+  - "After 4.5, no web deployment from the template until cutover.customDomainCertificateName is set in the profile (step 4.6), or the binding returns to Disabled."
+  - "Deployment record cbc-azweb-stg-33f2988 still names image 2e3abf4f...; pass webImageSha256=f29b2536... explicitly."

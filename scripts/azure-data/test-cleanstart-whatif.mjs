@@ -694,7 +694,7 @@ for (const [name, edit] of [
   check("C40 refused without an image digest", crun(cutWhatIf(), cp, { imageDigest: undefined }).length > 0);
   check("C41 refused with --enabled false", crun(cutWhatIf(), cp, { enabled: false }).length > 0);
   { const noCut = clone(cp); delete noCut.cutover; check("C42 refused when the profile has no cutover section", crun(cutWhatIf(), noCut).length > 0); }
-  check("C43 refused with a principal ID (no role assignment may change)", crun(cutWhatIf(), cp, { principalId: WORKER_PID }).length > 0);
+  check("C43 refused with a principal ID that is not a GUID", crun(cutWhatIf(), cp, { principalId: "x" }).length > 0);
   check("C44 the plain web component still refuses the cutover Modify", checkWhatIf(cp, cutWhatIf(), { component: "web", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
   for (const [name, edit] of [
     ["C50 origin not https://<hostname>", (c) => { c.publicOrigin = "https://www.checkbeforeclick.com"; }],
@@ -920,13 +920,158 @@ for (const [name, edit] of [
   }
   check("K40 refused without an image digest", rrun(rbWhatIf(), { imageDigest: undefined }).length > 0);
   check("K41 refused with --enabled false", rrun(rbWhatIf(), { enabled: false }).length > 0);
-  check("K42 refused with a principal ID (no role assignment may change)", rrun(rbWhatIf(), { principalId: WORKER_PID }).length > 0);
+  check("K42 refused with a principal ID that is not a GUID", rrun(rbWhatIf(), { principalId: "x" }).length > 0);
   check("K43 refused with schema evidence", rrun(rbWhatIf(), { schemaEvidence: EVIDENCE }).length > 0);
   check("K44 refused with an incomplete profile", checkWhatIf(placeholderProfile, rbWhatIf(), { component: "web-rollback", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
   check("K45 refused with a broken compiled template", rrun(rbWhatIf(), { compiledTemplate: cweb((t) => { capp(t).configuration.secrets[0].name = "other"; }) }).length > 0);
   check("K46 the plain web component refuses the rollback Modify", checkWhatIf(p, rbWhatIf(), { component: "web", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
   check("K47 web-cutover refuses the rollback", checkWhatIf({ ...clone(p), cutover: { customDomainName: "checkbeforeclick.com", publicOrigin: "https://checkbeforeclick.com", customDomainCertificateName: "", minReplicas: 1 } }, rbWhatIf(), { component: "web-cutover", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
   check("K48 web-rollback refuses the worker image update shape", rrun({ status: "Succeeded", error: null, potentialChanges: [], diagnostics: [], changes: [{ resourceId: ids.workerJob, changeType: "Modify" }] }).length > 0);
+}
+// ---------------------------------------------------------------- Gate 020M: the real shape of a web Modify what-if
+// Captured 2026-12-18 (S9 step 4.3 what-if, founder's session): Azure shows the four existing role assignments as a
+// principalId Modify (live GUID -> unresolved reference), unresolved reference() values in the app as a Modify from
+// their literal value, and defaults the template does not state as a Delete. Fixtures follow that shape.
+{
+  const cp = clone(p);
+  cp.cutover = { customDomainName: "checkbeforeclick.com", publicOrigin: "https://checkbeforeclick.com", customDomainCertificateName: "", minReplicas: 1 };
+  const NEW = "b".repeat(64);
+  const PID = WEB_PID;
+  const CLIENT = "449f98e5-513d-43b2-a4d4-767f540b898c";
+  const envIdx = (n) => webAfter().properties.template.containers[0].env.findIndex((e) => e.name === n);
+  const clientExpr = `[reference('${ids.webIdentity}', '2023-01-31').clientId]`;
+  const fullPrincipal = `[reference('${ids.webIdentity}', '2023-01-31').principalId]`;
+  const secretNames = [p.web.oidcStateSecretName, p.web.oidcClientKeySecretName, p.web.oidcClientCertSecretName];
+  // live state: literal values, the default-domain or cutover settings, Azure's defaults filled in
+  const live = (origin, minReplicas, domains) => {
+    const b = webAfter();
+    const c = b.properties.template.containers[0];
+    c.image = `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${NEW}`;
+    c.env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = origin;
+    c.env.find((e) => e.name === "AZURE_CLIENT_ID").value = CLIENT;
+    b.properties.template.scale.minReplicas = minReplicas;
+    b.properties.configuration.ingress.traffic = [{ latestRevision: true, weight: 100 }];
+    if (domains) b.properties.configuration.ingress.customDomains = domains;
+    b.properties.configuration.maxInactiveRevisions = 100;
+    b.properties.runningStatus = "Running";
+    b.properties.workloadProfileName = "Consumption";
+    return b;
+  };
+  // predicted state: unresolved expressions, masked secret names, no defaults
+  const predicted = (origin, minReplicas, domains) => {
+    const a = webAfter();
+    a.properties.configuration.registries[0].server = `[${loginExpr}]`;
+    a.properties.configuration.secrets = secretNames.map((n) => ({ identity: ids.webIdentity, keyVaultUrl: kvExpr(n), name: MASKED }));
+    const c = a.properties.template.containers[0];
+    c.image = `[format('{0}/cbc-azure-web@sha256:{1}', ${loginExpr}, '${NEW}')]`;
+    for (const e of c.env) if (e.secretRef) e.secretRef = MASKED;
+    c.env.find((e) => e.name === "CBC_AZURE_PUBLIC_ORIGIN").value = origin;
+    c.env.find((e) => e.name === "AZURE_CLIENT_ID").value = clientExpr;
+    a.properties.template.scale.minReplicas = minReplicas;
+    a.properties.configuration.ingress.customDomains = domains;
+    return a;
+  };
+  const noise = () => [
+    { path: "properties.configuration.ingress.traffic", propertyChangeType: "Delete", before: [{ latestRevision: true, weight: 100 }], after: null },
+    { path: "properties.configuration.maxInactiveRevisions", propertyChangeType: "Delete", before: 100, after: null },
+    { path: "properties.configuration.registries", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [
+      { path: "server", propertyChangeType: "Modify", before: `${p.existing.registryName}.azurecr.io`, after: `[${loginExpr}]` }] }] },
+    { path: "properties.configuration.secrets", propertyChangeType: "Array", children: secretNames.map((n, i) => ({ path: String(i), propertyChangeType: "Modify", children: [
+      { path: "keyVaultUrl", propertyChangeType: "Modify", before: kvUrl(n), after: kvExpr(n) }] })) },
+    { path: "properties.runningStatus", propertyChangeType: "Delete", before: "Running", after: null },
+    { path: "properties.workloadProfileName", propertyChangeType: "Delete", before: "Consumption", after: null },
+  ];
+  const containerDelta = (originBefore, originAfter) => ({ path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [
+    { path: "env", propertyChangeType: "Array", children: [
+      { path: String(envIdx("CBC_AZURE_PUBLIC_ORIGIN")), propertyChangeType: "Modify", children: [{ path: "value", propertyChangeType: "Modify", before: originBefore, after: originAfter }] },
+      { path: String(envIdx("AZURE_CLIENT_ID")), propertyChangeType: "Modify", children: [{ path: "value", propertyChangeType: "Modify", before: CLIENT, after: clientExpr }] },
+    ] },
+    { path: "image", propertyChangeType: "Modify", before: `${p.existing.registryName}.azurecr.io/cbc-azure-web@sha256:${NEW}`, after: `[format('{0}/cbc-azure-web@sha256:{1}', ${loginExpr}, '${NEW}')]` },
+  ] }] });
+  const roleScopes = [[ids.registry, ROLE.acrPull], [ids.secret(p.web.oidcStateSecretName), ROLE.kvSecretsUser],
+    [ids.secret(p.web.oidcClientKeySecretName), ROLE.kvSecretsUser], [ids.secret(p.web.oidcClientCertSecretName), ROLE.kvSecretsUser]];
+  const roleRefresh = ([scope, r], i) => ({
+    resourceId: `${scope}/providers/Microsoft.Authorization/roleAssignments/${GUIDS[i]}`, changeType: "Modify",
+    before: { properties: { principalId: PID, roleDefinitionId: ids.roleDef(r) } },
+    after: { properties: { principalId: fullPrincipal, roleDefinitionId: ids.roleDef(r) } },
+    delta: [
+      { path: "properties.principalId", propertyChangeType: "Modify", before: PID, after: fullPrincipal },
+      { path: "properties.principalType", propertyChangeType: "NoEffect", before: null, after: "ServicePrincipal" },
+    ],
+  });
+  const envelope = (webChange) => ({ status: "Succeeded", error: null, potentialChanges: [], diagnostics: [], changes: [
+    { resourceId: ids.webIdentity, changeType: "NoChange" },
+    ...roleScopes.map(roleRefresh),
+    webChange,
+    { resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001`, changeType: "Ignore" },
+  ] });
+  const realCut = () => envelope({ resourceId: ids.webApp, changeType: "Modify",
+    before: live(p.web.publicOrigin, 0, undefined),
+    after: predicted(cp.cutover.publicOrigin, 1, [{ name: "checkbeforeclick.com", bindingType: "Disabled" }]),
+    delta: [
+      ...noise(),
+      { path: "properties.configuration.ingress.customDomains", propertyChangeType: "Create", before: null, after: [{ name: "checkbeforeclick.com", bindingType: "Disabled" }] },
+      containerDelta(p.web.publicOrigin, cp.cutover.publicOrigin),
+      { path: "properties.template.scale.minReplicas", propertyChangeType: "Modify", before: 0, after: 1 },
+    ] });
+  const CERTID = `${ids.newEnvironment}/managedCertificates/mc-cae-cbc-azweb-c-checkbeforeclick-1234`;
+  const realRb = () => envelope({ resourceId: ids.webApp, changeType: "Modify",
+    before: live(cp.cutover.publicOrigin, 1, [{ name: "checkbeforeclick.com", bindingType: "SniEnabled", certificateId: CERTID }]),
+    after: predicted(p.web.publicOrigin, 0, []),
+    delta: [
+      ...noise(),
+      { path: "properties.configuration.ingress.customDomains", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Delete" }] },
+      containerDelta(cp.cutover.publicOrigin, p.web.publicOrigin),
+      { path: "properties.template.scale.minReplicas", propertyChangeType: "Modify", before: 1, after: 0 },
+    ] });
+  const mrun = (w, opts = {}) => checkWhatIf(cp, w, { component: "web-cutover", enabled: true, imageDigest: NEW, compiledTemplate: compiledWeb(), principalId: PID, now: EV_NOW, ...opts }).problems;
+  const mrb = (w, opts = {}) => checkWhatIf(p, w, { component: "web-rollback", enabled: true, imageDigest: NEW, compiledTemplate: compiledWeb(), principalId: PID, now: EV_NOW, ...opts }).problems;
+  const okC = mrun(realCut());
+  check("M01 real-shape cutover what-if (role refresh, unresolved references, defaults) is accepted with --principal-id", okC.length === 0, okC.join("; "));
+  const okR = mrb(realRb());
+  check("M02 real-shape rollback what-if is accepted with --principal-id", okR.length === 0, okR.join("; "));
+  const appC = (w) => w.changes.find((c) => c.resourceId === ids.webApp);
+  const leaf = (w, path) => {
+    const find = (list, pre) => { for (const d of list ?? []) { const q = pre ? pre + "." + d.path : d.path; if (q === path) return d; const r = find(d.children, q); if (r) return r; } return null; };
+    return find(appC(w).delta, "");
+  };
+  const roleNegatives = [
+    ["M10 role Modify without --principal-id", null, { principalId: undefined }],
+    ["M11 role Modify with a different --principal-id", null, { principalId: WORKER_PID }],
+    ["M12 a role assignment held by another principal", (w) => { w.changes[1].before.properties.principalId = WORKER_PID; w.changes[1].delta[0].before = WORKER_PID; }],
+    ["M13 a role assignment would change its role", (w) => { w.changes[1].after.properties.roleDefinitionId = ids.roleDef(ROLE.kvSecretsUser); }],
+    ["M14 a role assignment Modify at an unexpected scope", (w) => { w.changes[1].resourceId = `${ids.vault}/providers/Microsoft.Authorization/roleAssignments/${GUIDS[0]}`; }],
+    ["M15 a role assignment rebound to the worker identity", (w) => { w.changes[2].after.properties.principalId = COMPILED_PRINCIPAL("workerIdentityName"); }],
+    ["M16 a role assignment delta changes another property", (w) => { w.changes[3].delta.push({ path: "properties.condition", propertyChangeType: "Create", after: "x" }); }],
+    ["M17 a role assignment targets a non-ServicePrincipal", (w) => { w.changes[4].after.properties.principalType = "User"; }],
+    ["M18 a role assignment Modify with no delta", (w) => { delete w.changes[4].delta; }],
+    ["M19 registry server before is another registry", (w) => { leaf(w, "properties.configuration.registries.0.server").before = "evilregistry.azurecr.io"; }],
+    ["M20 Key Vault URL before is another secret", (w) => { leaf(w, "properties.configuration.secrets.1.keyVaultUrl").before = kvUrl("other-secret"); }],
+    ["M21 Key Vault URL expression for another secret", (w) => { leaf(w, "properties.configuration.secrets.2.keyVaultUrl").after = kvExpr("other-secret"); appC(w).after.properties.configuration.secrets[2].keyVaultUrl = kvExpr("other-secret"); }],
+    ["M22 a fourth secret URL change", (w) => { leaf(w, "properties.configuration.secrets").children.push({ path: "3", propertyChangeType: "Modify", children: [{ path: "keyVaultUrl", propertyChangeType: "Modify", before: kvUrl("x"), after: kvExpr("x") }] }); }],
+    ["M23 AZURE_CLIENT_ID now references another identity", (w) => { leaf(w, `properties.template.containers.0.env.${envIdx("AZURE_CLIENT_ID")}.value`).after = `[reference('${ids.workerIdentity}', '2023-01-31').clientId]`; }],
+    ["M24 AZURE_CLIENT_ID before is not a GUID", (w) => { leaf(w, `properties.template.containers.0.env.${envIdx("AZURE_CLIENT_ID")}.value`).before = "attacker"; }],
+    ["M25 the client-ID rule applied to another variable", (w) => { leaf(w, "properties.template.containers.0.env").children[1].path = String(envIdx("CBC_DATABASE_URL")); }],
+    ["M26 traffic Delete from a split", (w) => { leaf(w, "properties.configuration.ingress.traffic").before = [{ revisionName: "a", weight: 50 }, { latestRevision: true, weight: 50 }]; }],
+    ["M27 traffic Modify instead of Delete", (w) => { leaf(w, "properties.configuration.ingress.traffic").propertyChangeType = "Modify"; }],
+    ["M28 maxInactiveRevisions Delete from a non-default", (w) => { leaf(w, "properties.configuration.maxInactiveRevisions").before = 5; }],
+    ["M29 workloadProfileName Delete from a dedicated profile", (w) => { leaf(w, "properties.workloadProfileName").before = "D4"; }],
+    ["M30 runningStatus Modify", (w) => { leaf(w, "properties.runningStatus").propertyChangeType = "Modify"; }],
+    ["M31 another property Delete", (w) => { appC(w).delta.push({ path: "properties.configuration.dapr", propertyChangeType: "Delete", before: { enabled: true } }); }],
+    ["M32 registry server rule used as a Create", (w) => { leaf(w, "properties.configuration.registries.0.server").propertyChangeType = "Create"; }],
+  ];
+  for (const [name, edit, opts] of roleNegatives) {
+    let cut = [], rb = [], threw = null;
+    try {
+      cut = mrun(edit ? mutate(realCut, edit) : realCut(), opts ?? {});
+      rb = mrb(edit ? mutate(realRb, edit) : realRb(), opts ?? {});
+    } catch (e) { threw = e; }
+    check(name + " -> refused by web-cutover and web-rollback", threw === null && cut.length > 0 && rb.length > 0, threw ? "test threw: " + threw.message : `cutover ${cut.length}, rollback ${rb.length}`);
+  }
+  check("M40 --principal-id that is not a GUID is refused", mrun(realCut(), { principalId: "not-a-guid" }).length > 0 && mrb(realRb(), { principalId: "not-a-guid" }).length > 0);
+  check("M41 the plain web component still refuses the real-shape cutover", checkWhatIf(cp, realCut(), { component: "web", enabled: true, imageDigest: NEW, compiledTemplate: compiledWeb(), principalId: PID, now: EV_NOW }).problems.length > 0);
+  check("M42 worker-image-update still refuses a role-assignment Modify", checkWhatIf(p, realCut(), { component: "worker-image-update", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+  check("M43 real-shape cutover is refused without --compiled-template (masked secret names)", mrun(realCut(), { compiledTemplate: undefined }).length > 0);
 }
 console.log(`\n=== Gate 008D clean-start what-if guard: ${passed} passed, ${failed} failed ===`);
 process.exitCode = failed ? 1 : 0;

@@ -32,8 +32,30 @@ param deployWeb bool = false
 ])
 param minReplicas int = 0
 
+// Gate 020E (runbook gap G2): custom domain binding, kept IN the template so a later deployment does not remove a
+// binding made outside it. Both default to '' (no custom domain: the compiled app is unchanged from before).
+// customDomainName set, certificate name '': the hostname is added with bindingType Disabled (no certificate yet).
+// Both set: the hostname is bound SniEnabled to that EXISTING certificate of the environment. This template never
+// creates or deletes a certificate; issuing the managed certificate is a separate founder step (S9 runbook).
+@maxLength(253)
+param customDomainName string = ''
+@maxLength(260)
+param customDomainCertificateName string = ''
+
 var acrPullRole = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var kvSecretsUserRole = '4633458b-17de-408a-b874-0445c86b69e6'
+// A certificate without a hostname is meaningless: fail the deployment instead of silently ignoring it.
+var customDomainInputsValid = !empty(customDomainName) || empty(customDomainCertificateName)
+var customDomains = empty(customDomainName) ? [] : [
+  empty(customDomainCertificateName) ? {
+    name: customDomainName
+    bindingType: 'Disabled'
+  } : {
+    name: customDomainName
+    bindingType: 'SniEnabled'
+    certificateId: resourceId('Microsoft.App/managedEnvironments/managedCertificates', environmentName, customDomainCertificateName)
+  }
+]
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: environmentName
@@ -129,6 +151,7 @@ resource web 'Microsoft.App/containerApps@2024-03-01' = if (deployWeb) {
         targetPort: 3000
         transport: 'auto'
         allowInsecure: false
+        customDomains: customDomainInputsValid ? customDomains : fail('customDomainCertificateName requires customDomainName')
       }
       registries: [
         {

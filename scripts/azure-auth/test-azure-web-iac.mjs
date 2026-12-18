@@ -45,6 +45,13 @@ const guards = [
   ['liveness endpoint', /type: 'Liveness'[\s\S]*?path: '\/api\/healthz'/],
   ['readiness endpoint', /type: 'Readiness'[\s\S]*?path: '\/api\/healthz'/],
   ['bounded max replicas', /maxReplicas: 1/],
+  // Gate 020E (G2): the custom domain is opt-in, bound only to an EXISTING certificate, never created here.
+  ['custom domain off by default', /param customDomainName string = ''/],
+  ['certificate off by default', /param customDomainCertificateName string = ''/],
+  ['no domain means no binding', /empty\(customDomainName\) \? \[\] :/],
+  ['no certificate means a disabled binding', /empty\(customDomainCertificateName\) \? \{\s*name: customDomainName\s*bindingType: 'Disabled'\s*\}/],
+  ['certificate means SNI on the environment certificate', /bindingType: 'SniEnabled'\s*certificateId: resourceId\('Microsoft\.App\/managedEnvironments\/managedCertificates', environmentName, customDomainCertificateName\)/],
+  ['certificate without domain fails', /customDomains: customDomainInputsValid \? customDomains : fail\(/],
 ];
 
 function violations(text) {
@@ -57,6 +64,8 @@ function violations(text) {
   if (/image:.*:latest/.test(text)) missing.push('mutable image');
   if (/resource (?:web|webIdentity|webAcrPull|webStateSecretRead|webClientKeyRead|webClientCertRead) '[^']+' = \{/.test(text)) missing.push('unguarded provision');
   if (/password\s*:|adminUserEnabled\s*:/.test(text)) missing.push('password/admin config');
+  if (/resource \w+ 'Microsoft\.App\/managedEnvironments\/(?:managedCertificates|certificates)@[^']+' = /.test(text)) missing.push('certificate created by the web template');
+  if (/bindingType: 'Auto'|allowInsecure: true/.test(text)) missing.push('unexpected binding type or insecure ingress');
   return missing;
 }
 assert.deepEqual(violations(source), [], 'Azure-only web IaC safety contract');
@@ -74,6 +83,10 @@ const mutations = [
   ['insecure ingress', s => s.replace('allowInsecure: false', 'allowInsecure: true')],
   ['legacy credential', s => s.replace("name: 'CBC_AZURE_ONLY_MODE'", "name: 'SUPABASE_SERVICE_ROLE_KEY'")],
   ['bypass web identity', s => s.replace('identity: webIdentity!.id', 'identity: workerIdentity.id')],
+  ['custom domain on by default', s => s.replace("param customDomainName string = ''", "param customDomainName string = 'checkbeforeclick.com'")],
+  ['certificate binding without SNI', s => s.replace("bindingType: 'SniEnabled'", "bindingType: 'Auto'")],
+  ['certificate without domain accepted', s => s.replace("customDomainInputsValid ? customDomains : fail(", "true ? customDomains : fail(")],
+  ['certificate created in template', s => s.replace('var acrPullRole', "resource cert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = {\n}\nvar acrPullRole")],
 ];
 for (const [name, mutate] of mutations) {
   const changed = mutate(source);

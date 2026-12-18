@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Activity, FileSearch, History, LayoutDashboard, LogIn, LogOut, Monitor, Moon, RefreshCw, ScanSearch, Search, ShieldCheck, Sun } from "lucide-react";
+import { Activity, FileSearch, History, LayoutDashboard, LogIn, Monitor, Moon, RefreshCw, ScanSearch, Search, ShieldCheck, Sun } from "lucide-react";
 import { AzureFooter } from "./AzureFooter";
-import { nextAuthState, sessionJustEnded, type AzureAuthState } from "../../src/client/azureSessionUi";
+import { AccountMenu } from "./AccountMenu";
+import { nextAuthState, parseSessionAccount, sessionJustEnded, type AzureAuthState, type AzureSessionAccount } from "../../src/client/azureSessionUi";
 import { useAzureTheme } from "../../src/client/useAzureTheme";
 import {
   type AzureScanView,
@@ -33,6 +34,7 @@ export default function AzureScanPage() {
   const [busy, setBusy] = useState(false);
   const [loginRequired, setLoginRequired] = useState(false);
   const [authState, setAuthState] = useState<AzureAuthState>("checking");
+  const [account, setAccount] = useState<AzureSessionAccount | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
   const authRef = useRef<AzureAuthState>("checking");
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +59,7 @@ export default function AzureScanPage() {
     authRef.current = next;
     setAuthState(next);
     if (next === "signed_in") setSessionEnded(false);
+    if (next === "signed_out") setAccount(null);
     if (sessionJustEnded(previous, next)) {
       generation.current++;
       setSessionEnded(true);
@@ -192,7 +195,12 @@ export default function AzureScanPage() {
         let body: unknown = null;
         try { body = await response.json(); } catch { body = null; }
         if (cancelled || mine.signal.aborted) return;
-        applyAuth(nextAuthState(authRef.current, response.status, body));
+        const next = nextAuthState(authRef.current, response.status, body);
+        if (response.status === 200 && next === "signed_in") {
+          const parsed = parseSessionAccount(body);
+          if (parsed) setAccount(parsed);
+        }
+        applyAuth(next);
       } catch {
         // A network failure never signs anyone out.
         if (cancelled || mine.signal.aborted) return;
@@ -314,13 +322,7 @@ export default function AzureScanPage() {
                 <LogIn size={15} aria-hidden="true" /> Sign in
               </a>
               )}
-              {authState === "signed_in" && (
-              <form action="/auth/azure/logout" method="post">
-                <button type="submit" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:hover:bg-slate-700">
-                  <LogOut size={15} aria-hidden="true" /> Sign out
-                </button>
-              </form>
-              )}
+              {authState === "signed_in" && <AccountMenu account={account} />}
             </div>
           </div>
         </header>

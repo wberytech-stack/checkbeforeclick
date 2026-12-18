@@ -2,66 +2,56 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020M (cutover guard accepts the real what-if shape, S9 step 4.3)"
-branch: "gate-020m-cutover-whatif-shape"
-base_commit: "5a0d3ca"   # master after #83
-head_commit: "5a0d3ca"   # the gate commit carrying this file sits on top; status stays in_progress
+gate: "020O (Security Center account menu: who is signed in)"
+branch: "gate-020o-account-indicator"
+base_commit: "79a88f1"   # master after #86
+head_commit: "79a88f1"   # the gate commit carrying this file sits on top; status stays in_progress
 date: "2026-12-18"
 summary: >-
-  The real step 4.3 what-if (custom domain Disabled, origin https://checkbeforeclick.com, minReplicas 1, image f29b2536...)
-  was refused by --component web-cutover: role assignments and app values showed as literal -> unresolved reference()
-  Modifies, and Azure defaults as Deletes. web-cutover and web-rollback now accept exactly those leaves when the before
-  value is the literal the expression resolves to (or the Azure default), and a role-assignment principalId Modify only
-  when the live principal equals --principal-id. The guard now accepts the real what-if. Earlier today: PR #83 merged
-  (5a0d3ca) and PR #62 closed as superseded, both on founder approval.
+  The session status route now returns, for a live session only, the person's own display name and email, read under
+  RLS in the same tenant transaction (no new storage, no migration). The header shows an initials avatar; a click opens
+  a menu with name, email, "Signed in with Microsoft" and Sign out. Strict client parsing; malformed bodies never sign
+  anyone out. Draft PR #87 (cutover certificate name) is separate and still awaits the founder.
 changed_files:
-  - "scripts/azure-data/check-cleanstart-whatif.mjs"
-  - "scripts/azure-data/test-cleanstart-whatif.mjs"
-  - "docs/azure/s9-cutover-runbook.md (guard commands for 4.3 and rollback)"
-  - "docs/gates/gate-020m-cutover-whatif-shape.md"
+  - "src/server/auth/azureSessionStatusRoute.ts"
+  - "src/client/azureSessionUi.ts"
+  - "app/azure/AccountMenu.tsx (new)"
+  - "app/azure/page.tsx"
+  - "scripts/azure-auth/test-session-status-route.ts"
+  - "scripts/azure-auth/test-session-ui.ts"
+  - "docs/gates/gate-020o-account-indicator.md"
   - ".agents/claude-handoff.yaml (this file)"
 commands_run:
-  - "gh pr ready 83 && gh pr merge 83 --merge --admin --match-head-commit f448d1d25262d78a292ba66a2d7d417da73cc78f (founder approval, Vercel acknowledged)"
-  - "gh pr close 62 --comment \"Superseded: the same fix (b39d73d) and tests reached master via #59.\" (founder approval; branch kept)"
-  - "az account show; az containerapp env show; az containerapp show; az containerapp env certificate list; az identity show (read-only, record item 1)"
-  - "az deployment group what-if -g rg-cbc-prod-canadacentral-001 --template-file infra/azure/hosting/azure-only-web.bicep --parameters @cutover-params.json --no-pretty-print (record item 1)"
-  - "node scripts/azure-data/check-cleanstart-whatif.mjs --component web-cutover ... --compiled-template web.arm.json --principal-id bc547798-548a-4d83-9987-894966dedc16"
+  - "./node_modules/.bin/tsc --noEmit -p tsconfig.json"
+  - "the azure-oidc-validate Node suites (see the gate doc)"
+  - "eslint on the changed files"
+  - "CBC_AZURE_ONLY_MODE=1 npm run build"
 validation:
-  build: "not applicable: guard script and docs only; no application code changed"
+  build: "CBC_AZURE_ONLY_MODE=1 npm run build: passes"
   results:
-    - "test-cleanstart-whatif: 393 passed, 0 failed (was 364)"
-    - "test-hosting-safety 289/0; schema evidence 40/0; deployment contract, web IaC, compiled self-test, compiled drift pass"
-    - "real step 4.3 what-if: accepted by web-cutover (refused before this gate)"
-    - "state-reconcile on master at 5a0d3ca: success"
+    - "session status route 19/0; session UI 40/0; other auth, UI, routing, IaC and hosting-safety suites pass; tsc clean"
+    - "eslint: 0 errors; 1 pre-existing warning (app/azure/page.tsx:135)"
   not_exercised:
-    - "Post-deployment confirmation that traffic, maxInactiveRevisions and workloadProfileName keep their defaults"
+    - "check-inventory-output.mjs locally (needs the pwsh fake-az run; CI runs it)"
+    - "visual check in a browser (needs the live session; founder after deployment)"
 git_status_short: ""
-git_diff_stat: "5 files: guard, guard tests, runbook, gate doc, handoff"
+git_diff_stat: "8 files"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["the gate 020M commit"]
-  pushed_branches: ["gate-020m-cutover-whatif-shape"]
+  local_commits: ["the gate 020O commit"]
+  pushed_branches: ["gate-020o-account-indicator"]
   draft_prs: []
-  founder_instructed_actions:
-    - "PR #83 merged into master with --admin: 5a0d3ca (2026-12-18)"
-    - "PR #62 closed with the superseded comment; branch agent/strict-azure-scan-status-20261123 kept at 34493b6"
-  azure_actions_by_agent:
-    - "read-only show/list and one what-if (record item 1); see the gate doc's log"
+  founder_instructed_actions: []
+  azure_actions_by_agent: []
   azure_actions_by_founder: []
-founder_decisions_recorded:
-  - "2026-12-18: start gate 020M; waive S9 entry criteria 1 (7-day cost), 2 (S5/S6 browser checks) and 5 (020A findings) for today's cutover; minReplicas 1 (P8)"
 founder_only_actions_requested:
-  - "Merge the 020M PR into master (acknowledging Vercel)"
-  - "Step 4.1: Cloudflare TXT asuid.checkbeforeclick.com = D29B5550D07E96935603805FEF2B251EB16BD4126E4CBB4E2E7E8FADCA826585"
-  - "Step 4.2: Entra, add redirect URI https://checkbeforeclick.com/auth/callback to app a92a9678-07a2-427e-8c42-21c1b82445cc"
-  - "Step 4.3: az deployment group create with the step 4.3 parameters (after a fresh what-if from master passes the guard)"
-  - "Step 4.4: Cloudflare A checkbeforeclick.com -> 20.175.198.217, DNS only (grey cloud), replacing the Vercel records"
-  - "Step 4.5: bind the managed certificate (az containerapp hostname bind ... --validation-method HTTP)"
-  - "Vercel: keep the project untouched until the cutover is stable (rollback path); retirement is a later docs-only gate"
+  - "Merge draft PR #87 (cutover certificate name) first"
+  - "Merge this gate's PR (acknowledging Vercel)"
+  - "Deploy the rebuilt web image (agent may build it from master under record item 3)"
 review_changes: []
 deferred_review_items: []
-state_yaml_discrepancies: []
+state_yaml_discrepancies:
+  - "state.yaml does not yet record the S9 cutover; reconcile in a later gate"
 could_not_do: []
 risks_or_findings:
-  - "Between 4.3 and 4.4 sign-in only works on the new domain; between 4.4 and 4.5 the apex has no valid HTTPS. Run 4.3-4.5 back to back."
-  - "After 4.5, no web deployment from the template until cutover.customDomainCertificateName is set in the profile (step 4.6), or the binding returns to Disabled."
-  - "Deployment record cbc-azweb-stg-33f2988 still names image 2e3abf4f...; pass webImageSha256=f29b2536... explicitly."
+  - "Microsoft's 'Do you trust checkbeforeclick.onmicrosoft.com?' prompt at sign-in; custom sign-in domain and branding is a possible later gate"
+  - "Auth abuse limiter runs in aggregate-only mode (no trusted client address); possible later gate"

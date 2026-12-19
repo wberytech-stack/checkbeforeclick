@@ -2,56 +2,55 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020O (Security Center account menu: who is signed in)"
-branch: "gate-020o-account-indicator"
-base_commit: "cd9d98b"   # master after #87, merged into this branch
-head_commit: "d8276ef"   # gate commit; the master merge sits on top, so status stays in_progress
+gate: "020P (post-cutover record, security acceptance test steps, state.yaml update)"
+branch: "gate-020p-post-cutover-record"
+base_commit: "bb2c7b2"   # master after #88
+head_commit: "bb2c7b2"   # the gate commit carrying this file sits on top; status stays in_progress
 date: "2026-12-18"
 summary: >-
-  The session status route now returns, for a live session only, the person's own display name and email, read under
-  RLS in the same tenant transaction (no new storage, no migration). The header shows an initials avatar; a click opens
-  a menu with name, email, "Signed in with Microsoft" and Sign out. Strict client parsing; malformed bodies never sign
-  anyone out. PR #87 (cutover certificate name) merged into master as cd9d98b.
+  Docs only. Logs the Entra redirect URI fix, the first scan on the public domain, the merges of #87 and #88, the web
+  image build cx6 from bb2c7b2 and the founder's image-only deploy (revision --0000004), with read-only post-checks.
+  Gives the founder exact steps for T1 new-account sign-up, T2 account B gets 404 on account A's scan, T3 429 with
+  Retry-After. Updates state.yaml: TLS and S9 blockers resolved, web image on master, worker image still d43dc43, new
+  post-cutover-acceptance blocker listing the open items.
 changed_files:
-  - "src/server/auth/azureSessionStatusRoute.ts"
-  - "src/client/azureSessionUi.ts"
-  - "app/azure/AccountMenu.tsx (new)"
-  - "app/azure/page.tsx"
-  - "scripts/azure-auth/test-session-status-route.ts"
-  - "scripts/azure-auth/test-session-ui.ts"
-  - "docs/gates/gate-020o-account-indicator.md"
+  - "docs/gates/gate-020p-post-cutover-record.md"
+  - ".agents/state.yaml"
   - ".agents/claude-handoff.yaml (this file)"
 commands_run:
-  - "./node_modules/.bin/tsc --noEmit -p tsconfig.json"
-  - "the azure-oidc-validate Node suites (see the gate doc)"
-  - "eslint on the changed files"
-  - "CBC_AZURE_ONLY_MODE=1 npm run build"
+  - "az containerapp job execution list / job show; az acr manifest list-metadata (read-only, record item 1)"
+  - "az acr build ... cbc-azure-web:bb2c7b2... (record item 3, run cx6)"
+  - "az containerapp show / revision list; HTTPS GETs (record items 1 and 5)"
+  - "node scripts/state-reconcile/cli.ts --write then --check"
 validation:
-  build: "CBC_AZURE_ONLY_MODE=1 npm run build: passes"
+  build: "not applicable: docs and state only"
   results:
-    - "session status route 19/0; session UI 40/0; other auth, UI, routing, IaC and hosting-safety suites pass; tsc clean"
-    - "eslint: 0 errors; 1 pre-existing warning (app/azure/page.tsx:135)"
+    - "state-reconcile --check: consistent; test-reconcile 22/0; test-orchestrator 21/0; state.yaml parses"
   not_exercised:
-    - "check-inventory-output.mjs locally (needs the pwsh fake-az run; CI runs it)"
-    - "visual check in a browser (needs the live session; founder after deployment)"
+    - "T1-T3 security acceptance tests (founder)"
 git_status_short: ""
-git_diff_stat: "8 files"
+git_diff_stat: "3 files"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
-  local_commits: ["the gate 020O commit"]
-  pushed_branches: ["gate-020o-account-indicator"]
+  local_commits: ["the gate 020P commit"]
+  pushed_branches: ["gate-020p-post-cutover-record"]
   draft_prs: []
-  founder_instructed_actions: []
-  azure_actions_by_agent: []
-  azure_actions_by_founder: []
+  founder_instructed_actions:
+    - "PR #87 merged: cd9d98b; PR #88 merged: bb2c7b2 (2026-12-18, --admin, Vercel acknowledged)"
+  azure_actions_by_agent:
+    - "ACR run cx6 (web image from bb2c7b2); read-only show/list and post-checks"
+  azure_actions_by_founder:
+    - "az containerapp update to cbc-azure-web@sha256:aefa829f... -> revision --0000004"
+    - "Entra redirect URI https://checkbeforeclick.com/auth/callback (founder screenshot)"
 founder_only_actions_requested:
-  - "PR #87 merged into master: cd9d98b (2026-12-18)"
-  - "Merge this gate's PR (acknowledging Vercel)"
-  - "Deploy the rebuilt web image (agent may build it from master under record item 3)"
+  - "Run T1-T3 (docs/gates/gate-020p-post-cutover-record.md section 2) and report results"
+  - "Merge this PR (acknowledging Vercel)"
+  - "Decide the next gates from blockers.post-cutover-acceptance"
+  - "az logout when today's Azure work ends"
 review_changes: []
 deferred_review_items: []
-state_yaml_discrepancies:
-  - "state.yaml does not yet record the S9 cutover; reconcile in a later gate"
-could_not_do: []
+state_yaml_discrepancies: []
+could_not_do:
+  - "Log Analytics query: needs the log-analytics CLI extension; installing extensions is outside the record"
 risks_or_findings:
-  - "Microsoft's 'Do you trust checkbeforeclick.onmicrosoft.com?' prompt at sign-in; custom sign-in domain and branding is a possible later gate"
-  - "Auth abuse limiter runs in aggregate-only mode (no trusted client address); possible later gate"
+  - "Worker image still d43dc43 (not rebuilt from master)"
+  - "Any later web template deployment must pass webImageSha256=aefa829f... explicitly"

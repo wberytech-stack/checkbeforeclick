@@ -36,12 +36,28 @@ param schemaEvidenceSha256 string = ''
 // and migration 008 applied BEFORE any scheduled execution. Re-running it, or the full deployment, is idempotent.
 param provisionWorkerIdentity bool = false
 
+// Gate 021C: every minute is allowed. Overlapping runs are safe: claims use FOR UPDATE SKIP LOCKED with a lease
+// (migration 011), and paid calls stay bounded by the provider caps below, not by the schedule.
 @allowed([
+  '*/1 * * * *'
   '*/5 * * * *'
   '*/15 * * * *'
   '0 * * * *'
 ])
 param scheduleCron string = '*/5 * * * *'
+
+// Gate 021C: scans claimed per run and processed in parallel, and the per-scan work limit. The defaults reproduce the
+// previous behaviour (one scan per run). The worker refuses a combination that cannot finish inside its 120 s lease
+// (src/server/workers/azureWorkerConfig.ts); the what-if guard checks the same rule against the profile.
+@minValue(1)
+@maxValue(3)
+param workerBatchSize int = 1
+@minValue(1)
+@maxValue(3)
+param workerConcurrency int = 1
+@minValue(1000)
+@maxValue(60000)
+param workerMaxWorkMs int = 60000
 
 // Platform-wide Web Risk budget enforced by the worker against migration 011 (one unit per scan, UTC day/month).
 // The ceilings below equal the reviewed code ceilings; a value outside them cannot be deployed. The worker also
@@ -187,6 +203,18 @@ resource job 'Microsoft.App/jobs@2024-03-01' = if (enableJob) {
             {
               name: 'CBC_WORKER_PROVIDER_MONTHLY_CAP'
               value: string(providerMonthlyCap)
+            }
+            {
+              name: 'CBC_WORKER_BATCH_SIZE'
+              value: string(workerBatchSize)
+            }
+            {
+              name: 'CBC_WORKER_CONCURRENCY'
+              value: string(workerConcurrency)
+            }
+            {
+              name: 'CBC_WORKER_MAX_WORK_MS'
+              value: string(workerMaxWorkMs)
             }
           ]
         }

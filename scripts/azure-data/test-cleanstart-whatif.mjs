@@ -157,6 +157,9 @@ const workerAfter = () => ({
       { name: "CBC_WEB_RISK_API_KEY", secretRef: "web-risk-key" },
       { name: "CBC_WORKER_PROVIDER_DAILY_CAP", value: String(p.worker.providerDailyCap) },
       { name: "CBC_WORKER_PROVIDER_MONTHLY_CAP", value: String(p.worker.providerMonthlyCap) },
+      { name: "CBC_WORKER_BATCH_SIZE", value: String(p.worker.workerBatchSize) },
+      { name: "CBC_WORKER_CONCURRENCY", value: String(p.worker.workerConcurrency) },
+      { name: "CBC_WORKER_MAX_WORK_MS", value: String(p.worker.workerMaxWorkMs) },
     ] }] },
   },
 });
@@ -429,6 +432,15 @@ for (const [name, edit] of [
   ["N43 profile pointing the database at another server", (x) => { x.database.host = "other.postgres.database.azure.com"; }],
   ["N44 profile with a non-https public origin", (x) => { x.web.publicOrigin = "http://app.cbc.example"; }],
   ["N45 profile new app name colliding with the legacy app", (x) => { x.web.webAppName = "ca-cbc-web-stg-cc-001"; }],
+  // Gate 021C: worker settings outside the template ranges, or a combination the worker itself would refuse.
+  ["N46 profile schedule not a template choice (every 2 minutes)", (x) => { x.worker.scheduleCron = "*/2 * * * *"; }],
+  ["N47 profile batch size above 3", (x) => { x.worker.workerBatchSize = 4; }],
+  ["N48 profile batch size 0", (x) => { x.worker.workerBatchSize = 0; }],
+  ["N49 profile concurrency above the batch size", (x) => { x.worker.workerBatchSize = 2; x.worker.workerConcurrency = 3; }],
+  ["N50 profile per-scan work limit above 60 s", (x) => { x.worker.workerMaxWorkMs = 60001; }],
+  ["N51 profile run that cannot finish inside the 120 s lease (3 sequential x 55 s)", (x) => { x.worker.workerConcurrency = 1; }],
+  ["N52 profile without the batch size", (x) => { delete x.worker.workerBatchSize; }],
+  ["N53 profile batch size as a string", (x) => { x.worker.workerBatchSize = "3"; }],
 ]) {
   const x = clone(p); edit(x);
   check(name + " -> refused", validateProfile(x, { requireComplete: true }).length > 0);
@@ -838,6 +850,101 @@ for (const [name, edit] of [
   check("U47 the plain worker component still refuses the image-update Modify",
     checkWhatIf(p, updWhatIf(), { component: "worker", enabled: true, imageDigest: NEW, principalId: WORKER_PID, schemaEvidence: EVIDENCE, liveTarget: liveTargetFor(EVIDENCE, WORKER_PID), now: EV_NOW }).problems.length > 0);
   check("U48 web-cutover refuses the worker image update", checkWhatIf(p, updWhatIf(), { component: "web-cutover", enabled: true, imageDigest: NEW, now: EV_NOW }).problems.length > 0);
+}
+// ---------------------------------------------------------------- Gate 021C: worker settings update
+{
+  check("S00 the committed profile runs every minute, 3 scans per run in parallel, 55 s per scan",
+    p.worker.scheduleCron === "*/1 * * * *" && p.worker.workerBatchSize === 3 && p.worker.workerConcurrency === 3 && p.worker.workerMaxWorkMs === 55000);
+  check("S00b the committed profile keeps the provider caps at 96/day and 2,000/month", p.worker.providerDailyCap === 96 && p.worker.providerMonthlyCap === 2000);
+  const NEW = "c".repeat(64);
+  // The live job today: the 020H shape, schedule every 5 minutes, without the three settings variables.
+  const setAfter = (real = false, digest = DIGEST) => {
+    const a = real ? realWorkerWhatIf().changes[3].after : workerAfter();
+    if (digest !== DIGEST) a.properties.template.containers[0].image = real
+      ? `[format('{0}/cbc-azure-worker@sha256:{1}', ${loginExpr}, '${digest}')]`
+      : `${p.existing.registryName}.azurecr.io/cbc-azure-worker@sha256:${digest}`;
+    return a;
+  };
+  const envIdx = (name) => workerAfter().properties.template.containers[0].env.findIndex((e) => e.name === name);
+  const settingsDelta = (withImage = false) => [
+    { path: "properties.configuration.scheduleTriggerConfig.cronExpression", propertyChangeType: "Modify", before: "*/5 * * * *", after: p.worker.scheduleCron },
+    { path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [
+      ...(withImage ? [{ path: "image", propertyChangeType: "Modify" }] : []),
+      { path: "env", propertyChangeType: "Array", children: ["CBC_WORKER_BATCH_SIZE", "CBC_WORKER_CONCURRENCY", "CBC_WORKER_MAX_WORK_MS"].map((n) => (
+        { path: String(envIdx(n)), propertyChangeType: "Create" })) },
+    ] }] },
+    { path: "properties.provisioningState", propertyChangeType: "NoEffect" },
+  ];
+  const setWhatIf = ({ real = false, digest = DIGEST, withImage = false } = {}) => ({
+    status: "Succeeded", error: null, potentialChanges: [], diagnostics: [],
+    changes: [
+      { resourceId: ids.workerIdentity, changeType: "NoChange" },
+      { resourceId: `${ids.registry}/providers/Microsoft.Authorization/roleAssignments/${GUIDS[0]}`, changeType: "NoChange" },
+      { resourceId: `${ids.secret(p.worker.webRiskSecretName)}/providers/Microsoft.Authorization/roleAssignments/${GUIDS[1]}`, changeType: "NoChange" },
+      { resourceId: ids.workerJob, changeType: "Modify", after: setAfter(real, digest), delta: settingsDelta(withImage) },
+      { resourceId: `${ids.rg}/providers/Microsoft.App/containerApps/ca-cbc-web-stg-cc-001`, changeType: "Ignore" },
+    ],
+  });
+  const srun = (w, opts = {}) => checkWhatIf(p, w, { component: "worker-settings-update", enabled: true, imageDigest: DIGEST, now: EV_NOW, ...opts }).problems;
+  const ok = srun(setWhatIf());
+  check("S01 schedule and the three settings, image unchanged, is accepted", ok.length === 0, ok.join("; "));
+  const okImg = srun(setWhatIf({ digest: NEW, withImage: true }), { imageDigest: NEW });
+  check("S02 the same with a new image in one apply is accepted", okImg.length === 0, okImg.join("; "));
+  const okReal = srun(setWhatIf({ real: true }), { compiledTemplate: compiledWorker() });
+  check("S03 the real what-if shape is accepted with the compiled worker template", okReal.length === 0, okReal.join("; "));
+  const noComp = srun(setWhatIf({ real: true }));
+  check("S04 the real what-if shape is refused without the compiled template", noComp.length > 0 && noComp.every((m) => /compiled-template/.test(m)), noComp.join("; "));
+  const onlyValue = srun(mutate(setWhatIf, (w) => { const j = w.changes[3]; j.delta = [{ path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [
+    { path: "env", propertyChangeType: "Array", children: [{ path: String(envIdx("CBC_WORKER_BATCH_SIZE")), propertyChangeType: "Modify", children: [{ path: "value", propertyChangeType: "Modify" }] }] }] }] }]; }));
+  check("S05 a later change of one setting's value alone is accepted", onlyValue.length === 0, onlyValue.join("; "));
+  const jb = (w) => w.changes.find((c) => c.resourceId === ids.workerJob);
+  const jc = (w) => jb(w).after.properties.template.containers[0];
+  const envDelta = (w) => jb(w).delta[1].children[0].children.find((d) => d.path === "env").children;
+  const negatives = [
+    ["S10 the job is created instead of modified", (w) => { jb(w).changeType = "Create"; }],
+    ["S11 a new role assignment rides along", (w) => { w.changes.push(wrole(ids.registry, ROLE.acrPull, 2)); }],
+    ["S12 the worker identity is modified", (w) => { w.changes[0].changeType = "Modify"; }],
+    ["S13 the web app is modified alongside", (w) => { w.changes.push({ resourceId: ids.webApp, changeType: "Modify" }); }],
+    ["S14 predicted batch size differs from the profile", (w) => { jc(w).env.find((e) => e.name === "CBC_WORKER_BATCH_SIZE").value = "10"; }],
+    ["S15 predicted concurrency differs from the profile", (w) => { jc(w).env.find((e) => e.name === "CBC_WORKER_CONCURRENCY").value = "4"; }],
+    ["S16 predicted work limit differs from the profile", (w) => { jc(w).env.find((e) => e.name === "CBC_WORKER_MAX_WORK_MS").value = "600000"; }],
+    ["S17 a setting delivered from a secret", (w) => { const e = jc(w).env.find((x) => x.name === "CBC_WORKER_BATCH_SIZE"); delete e.value; e.secretRef = "web-risk-key"; }],
+    ["S18 predicted schedule differs from the profile", (w) => { jb(w).after.properties.configuration.scheduleTriggerConfig.cronExpression = "*/5 * * * *"; }],
+    ["S19 an unknown variable is added", (w) => { jc(w).env.push({ name: "CBC_WORKER_LEASE_SECONDS", value: "600" }); envDelta(w).push({ path: String(jc(w).env.length - 1), propertyChangeType: "Create" }); }],
+    ["S20 delta changes the daily cap", (w) => { envDelta(w).push({ path: String(envIdx("CBC_WORKER_PROVIDER_DAILY_CAP")), propertyChangeType: "Modify", children: [{ path: "value", propertyChangeType: "Modify" }] }); }],
+    ["S21 delta deletes a setting", (w) => { envDelta(w)[0].propertyChangeType = "Delete"; }],
+    ["S22 delta creates the database URL variable", (w) => { envDelta(w).push({ path: String(envIdx("CBC_WORKER_DATABASE_URL")), propertyChangeType: "Create" }); }],
+    ["S23 delta changes parallelism", (w) => { jb(w).delta.push({ path: "properties.configuration.scheduleTriggerConfig.parallelism", propertyChangeType: "Modify" }); }],
+    ["S24 delta changes the replica timeout", (w) => { jb(w).delta.push({ path: "properties.configuration.replicaTimeout", propertyChangeType: "Modify" }); }],
+    ["S25 delta changes retries", (w) => { jb(w).delta.push({ path: "properties.configuration.replicaRetryLimit", propertyChangeType: "Modify" }); }],
+    ["S26 delta changes the secrets", (w) => { jb(w).delta.push({ path: "properties.configuration.secrets", propertyChangeType: "Modify" }); }],
+    ["S27 delta changes the evidence tag", (w) => { jb(w).delta.push({ path: "tags.schemaEvidenceSha256", propertyChangeType: "Modify" }); }],
+    ["S28 delta changes the container resources", (w) => { jb(w).delta[1].children[0].children.push({ path: "resources.cpu", propertyChangeType: "Modify" }); }],
+    ["S29 delta replaces the whole env array", (w) => { jb(w).delta[1].children[0].children = [{ path: "env", propertyChangeType: "Modify" }]; }],
+    ["S30 delta changes only the image (an image update, not a settings update)", (w) => { jb(w).delta = [{ path: "properties.template.containers", propertyChangeType: "Array", children: [{ path: "0", propertyChangeType: "Modify", children: [{ path: "image", propertyChangeType: "Modify" }] }] }]; }],
+    ["S31 no delta at all", (w) => { delete jb(w).delta; }],
+    ["S32 schema evidence tag removed", (w) => { delete jb(w).after.tags.schemaEvidenceSha256; }],
+    ["S33 job moved to the existing environment", (w) => { jb(w).after.properties.environmentId = ids.existingEnvironment; }],
+    ["S34 what-if not succeeded", (w) => { w.status = "Failed"; }],
+    ["S35 duplicate entry for the job", (w) => { w.changes.push(clone(jb(w))); }],
+  ];
+  for (const [name, edit] of negatives) {
+    let problems = [], threw = null;
+    try { problems = srun(mutate(setWhatIf, edit)); } catch (e) { threw = e; }
+    check(name + " -> refused", threw === null && problems.length > 0, threw ? "test threw: " + threw.message : "");
+  }
+  check("S40 refused without an image digest", srun(setWhatIf(), { imageDigest: undefined }).length > 0);
+  check("S41 refused when the digest is not the image the job will run", srun(setWhatIf(), { imageDigest: NEW }).length > 0);
+  check("S42 refused with --enabled false", srun(setWhatIf(), { enabled: false }).length > 0);
+  check("S43 refused with a principal ID", srun(setWhatIf(), { principalId: WORKER_PID }).length > 0);
+  check("S44 refused with schema evidence", srun(setWhatIf(), { schemaEvidence: EVIDENCE }).length > 0);
+  check("S45 refused with an incomplete profile", checkWhatIf(placeholderProfile, setWhatIf(), { component: "worker-settings-update", enabled: true, imageDigest: DIGEST, now: EV_NOW }).problems.length > 0);
+  check("S46 worker-image-update refuses the settings change", checkWhatIf(p, setWhatIf(), { component: "worker-image-update", enabled: true, imageDigest: DIGEST, now: EV_NOW }).problems.length > 0);
+  check("S47 the plain worker component refuses the settings Modify",
+    checkWhatIf(p, setWhatIf(), { component: "worker", enabled: true, imageDigest: DIGEST, principalId: WORKER_PID, schemaEvidence: EVIDENCE, liveTarget: liveTargetFor(EVIDENCE, WORKER_PID), now: EV_NOW }).problems.length > 0);
+  const slow = clone(p); slow.worker.scheduleCron = "*/5 * * * *";
+  check("S48 a profile that keeps the old schedule refuses a what-if that moves to every minute",
+    checkWhatIf(slow, setWhatIf(), { component: "worker-settings-update", enabled: true, imageDigest: DIGEST, now: EV_NOW }).problems.length > 0);
 }
 // ---------------------------------------------------------------- Gate 020K: web rollback (S9 runbook section 6)
 {

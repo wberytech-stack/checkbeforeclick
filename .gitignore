@@ -33,18 +33,14 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
-# vercel
-.vercel
-
 # typescript
 *.tsbuildinfo
 next-env.d.ts
 
 # Phase 0A - generated private schema baseline exports (never commit)
 
-# Local audit outputs and Supabase link metadata (never commit)
+# Local audit outputs (never commit)
 /audit/
-supabase/.temp/
 
 # local read-only Azure inventory output (contains tenant/subscription IDs)
 cbc-inventory*/

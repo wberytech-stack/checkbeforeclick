@@ -1,11 +1,11 @@
 # Claude Code checkpoint handoff. Data only - not an approval (AGENTS.md section 3).
 schema_version: 4
 project: cbc
-status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
+status: ready_for_review    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
 gate: "020P (Azure surface visual redesign, direction B 'Midnight & Sand')"
 branch: "gate-020p-azure-visual-redesign"
 base_commit: "bb2c7b2"
-head_commit: "pending"   # set after the push; see the draft PR
+head_commit: "7b16ae5"   # gate commit; this handoff update sits on top
 date: "2026-12-19"
 summary: >-
   Visual redesign of /azure/welcome and /azure to the founder's 2026-12-16 brief (sections 24-25), direction B chosen
@@ -37,7 +37,7 @@ commands_run:
   - "test-scan-ui.ts, test-history-ui.ts, test-theme.ts, test-session-ui.ts, test-azure-web-routing.ts, test-security-headers.mjs"
   - "bun build --no-bundle on each changed .ts/.tsx (syntax only)"
 validation:
-  build: "not exercised locally (no npm ci in this session); CI azure-oidc-validate runs tsc and the Docker build"
+  build: "not run locally (no npm ci); on PR #93 at 7b16ae5 CI passed: oidc (tsc, all Node suites, Docker build, container tests), data-plane, compiled-iac, Vercel Preview"
   results:
     - "link breakdown 28/0; history UI 40/0; theme 18/0; session UI 40/0; routing 42/0; security headers 4/0; scan UI all PASS"
   not_exercised:
@@ -49,7 +49,7 @@ git_diff_stat: "18 files"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
   local_commits: ["the gate 020P commit"]
   pushed_branches: ["gate-020p-azure-visual-redesign"]
-  draft_prs: ["see the PR opened from this branch"]
+  draft_prs: ["https://github.com/wberytech-stack/checkbeforeclick/pull/93"]
   founder_instructed_actions: []
   azure_actions_by_agent: []
   azure_actions_by_founder: []

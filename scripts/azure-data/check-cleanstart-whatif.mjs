@@ -26,6 +26,9 @@
 //   --component worker-image-update (Gate 020H): a what-if of azure-url-worker-job.bicep that MODIFIES only the image
 //   of the existing, already activated worker job. Needs --enabled true, --image-digest (the new worker digest) and,
 //   for real what-if output, --compiled-template; refuses --principal-id and schema/live-target evidence.
+//   --component worker-settings-update (Gate 021C): a what-if of azure-url-worker-job.bicep that MODIFIES the existing
+//   worker job's schedule and CBC_WORKER_BATCH_SIZE / _CONCURRENCY / _MAX_WORK_MS to the profile's values, optionally
+//   with a new image. Same inputs and refusals as worker-image-update; --image-digest is the digest the job will run.
 //   node scripts/azure-data/check-cleanstart-whatif.mjs --compiled-drift --web <web.arm.json> --worker <worker.arm.json> --network <net.arm.json>
 import { readFileSync } from "node:fs";
 import { checkSchemaEvidence, isMain } from "./check-schema-evidence.mjs";
@@ -40,6 +43,10 @@ const NAME = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
 const SECRET_NAME = /^[A-Za-z0-9-]{1,127}$/;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
+// The worker's lease (DEFAULT_WORKER_CONFIG.leaseSeconds; the template never sets CBC_WORKER_LEASE_SECONDS).
+const WORKER_LEASE_MS = 120000;
+// Gate 021C: worker settings delivered as plain environment variables, and the profile field each must equal.
+const WORKER_SETTINGS_ENV = { CBC_WORKER_BATCH_SIZE: "workerBatchSize", CBC_WORKER_CONCURRENCY: "workerConcurrency", CBC_WORKER_MAX_WORK_MS: "workerMaxWorkMs" };
 const FORBIDDEN_ENV = /SUPABASE|INNGEST|SERVICE_ROLE|PASSWORD|GOOGLE_WEB_RISK|WEB_RISK/i;
 const SECRETISH = [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /postgres(ql)?:\/\/[^:\s/@]+:[^@\s]+@/i, /AccountKey=/i, /\bsig=[A-Za-z0-9%]{20,}/, /eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\./];
 
@@ -85,7 +92,15 @@ export function validateProfile(p, { requireComplete }) {
   need(w.webIdentityName !== LEGACY_WEB_IDENTITY, "web identity must not be the legacy broad-vault identity " + LEGACY_WEB_IDENTITY);
   need(w.webIdentityName !== k.workerIdentityName, "web and worker identities must differ");
   need(w.minReplicas === 0, "web.minReplicas must be 0 until a deliberate always-on cost decision");
-  need(["*/5 * * * *", "*/15 * * * *", "0 * * * *"].includes(k.scheduleCron), "worker.scheduleCron must be an allowed template value");
+  need(["*/1 * * * *", "*/5 * * * *", "*/15 * * * *", "0 * * * *"].includes(k.scheduleCron), "worker.scheduleCron must be an allowed template value");
+  // Gate 021C: the template's ranges, plus the worker's own rule (azureWorkerConfig.ts, 120 s lease): concurrency <= batch,
+  // and ceil(batch / concurrency) rounds of maxWorkMs must fit in the lease less 5 s. A refused combination would make
+  // every run abort without claiming, so it is refused here before any apply.
+  need(Number.isInteger(k.workerBatchSize) && k.workerBatchSize >= 1 && k.workerBatchSize <= 3, "worker.workerBatchSize must be an integer 1..3");
+  need(Number.isInteger(k.workerConcurrency) && k.workerConcurrency >= 1 && k.workerConcurrency <= 3, "worker.workerConcurrency must be an integer 1..3");
+  need(Number.isInteger(k.workerMaxWorkMs) && k.workerMaxWorkMs >= 1000 && k.workerMaxWorkMs <= 60000, "worker.workerMaxWorkMs must be an integer 1000..60000");
+  need(!(k.workerConcurrency > k.workerBatchSize), "worker.workerConcurrency must not exceed worker.workerBatchSize");
+  need(!(Math.ceil(k.workerBatchSize / k.workerConcurrency) * k.workerMaxWorkMs > WORKER_LEASE_MS - 5000), "worker.workerBatchSize, workerConcurrency and workerMaxWorkMs must fit one run inside the worker's 120 s lease");
   need(Number.isInteger(k.providerDailyCap) && k.providerDailyCap >= 0 && k.providerDailyCap <= 300, "worker.providerDailyCap must be an integer 0..300");
   need(Number.isInteger(k.providerMonthlyCap) && k.providerMonthlyCap >= 0 && k.providerMonthlyCap <= 5000, "worker.providerMonthlyCap must be an integer 0..5000");
   need(Number.isInteger(k.providerDailyCap) && Number.isInteger(k.providerMonthlyCap) && k.providerDailyCap <= k.providerMonthlyCap, "worker.providerDailyCap must not exceed providerMonthlyCap");
@@ -460,20 +475,12 @@ export function checkWebRollback(p, result, { enabled, imageDigest, compiledOk, 
   return problems;
 }
 
-// ------------------------------------------------------------------------------- worker image update (Gate 020H)
-// The only accepted what-if for redeploying the already activated worker job with a new image: ONE Modify of the
-// existing job whose only property change is the container image. The worker identity must be present and unchanged,
-// every other entry (role assignments included) NoChange or Ignore, and the predicted job must still pass every job
-// invariant with the new digest. The job must keep a schema-evidence tag from its activation; the delta allowlist
-// means the tag, schedule, caps, secrets and environment cannot change here. A change that needs new schema, new
-// caps or a new schedule is not an image update and goes through the full worker stage.
-export function checkWorkerImageUpdate(p, result, { enabled, imageDigest, compiledOk }) {
-  const problems = [];
-  const need = (cond, msg) => { if (!cond) problems.push(msg); };
-  need(enabled === true, "worker-image-update is only defined with --enabled true");
-  need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required");
+// ------------------------------------------------------------------------------- worker job updates (Gates 020H, 021C)
+// Shared by worker-image-update and worker-settings-update: ONE Modify of the existing job, the worker identity present
+// and unchanged, every other entry (role assignments included) NoChange or Ignore, the predicted job passing every job
+// invariant, and the activation's schema-evidence tag kept. Returns the job change, or null when it is not a Modify.
+function workerJobModify(p, result, need, problems, what, { imageDigest, compiledOk }) {
   updateEnvelopeProblems(result, need);
-
   const ids = expectedIds(p);
   const changes = Array.isArray(result?.changes) ? result.changes : [];
   const seen = new Set();
@@ -485,23 +492,67 @@ export function checkWorkerImageUpdate(p, result, { enabled, imageDigest, compil
     need(typeof id === "string" && lc(id).startsWith(lc(ids.rg) + "/"), `change outside ${p.resourceGroup}: ${id ?? "(no id)"}`);
     if (lc(id) === lc(ids.workerJob)) { job = c; continue; }
     if (lc(id) === lc(ids.workerIdentity)) identity = c;
-    need(["NoChange", "Ignore"].includes(c?.changeType), `${c?.changeType ?? "unknown"} is not allowed in a worker image update (only a Modify of ${p.worker.workerJobName}): ${id}`);
+    need(["NoChange", "Ignore"].includes(c?.changeType), `${c?.changeType ?? "unknown"} is not allowed in a ${what} (only a Modify of ${p.worker.workerJobName}): ${id}`);
   }
   need(identity && ["NoChange", "Ignore"].includes(identity.changeType), "the worker identity " + p.worker.workerIdentityName + " must be present and unchanged");
   need(job?.changeType === "Modify", `the worker job ${p.worker.workerJobName} must be a Modify of the existing job, found ${job?.changeType ?? "no entry for it"}`);
-  if (job?.changeType !== "Modify") return problems;
+  if (job?.changeType !== "Modify") return null;
 
   problems.push(...checkWorkerJob(p, ids, job.after, imageDigest, compiledOk));
   need(DIGEST.test(String(job.after?.tags?.schemaEvidenceSha256 ?? "")), "the job must keep the schemaEvidenceSha256 tag from its activation");
+  need(Array.isArray(job.delta), "the worker job Modify has no delta to check");
+  return job;
+}
+
+// Gate 020H: the only accepted what-if for redeploying the already activated worker job with a new image. The delta
+// allowlist means the tag, schedule, caps, settings, secrets and environment cannot change here. A new schedule or new
+// worker settings go through worker-settings-update; new schema or new caps through the full worker stage.
+export function checkWorkerImageUpdate(p, result, { enabled, imageDigest, compiledOk }) {
+  const problems = [];
+  const need = (cond, msg) => { if (!cond) problems.push(msg); };
+  need(enabled === true, "worker-image-update is only defined with --enabled true");
+  need(DIGEST.test(imageDigest ?? ""), "an approved image digest (64 lowercase hex) is required");
+  const job = workerJobModify(p, result, need, problems, "worker image update", { imageDigest, compiledOk });
+  if (!job) return problems;
 
   // Property-level allowlist: the image and nothing else. NoEffect entries are what-if noise and change nothing.
-  need(Array.isArray(job.delta), "the worker job Modify has no delta to check");
   const leaves = flattenDelta(job.delta);
   for (const leaf of leaves) {
     need(leaf.type === "NoEffect" || (leaf.path === "properties.template.containers.0.image" && leaf.type === "Modify"),
       `property change not allowed in a worker image update: ${leaf.type ?? "?"} ${leaf.path}`);
   }
   need(leaves.some((l) => l.path === "properties.template.containers.0.image" && l.type === "Modify"), "the delta does not change the image; there is nothing to update");
+  return problems;
+}
+
+// Gate 021C: the only accepted what-if for changing the existing worker job's schedule and its batch, concurrency and
+// per-scan work settings (CBC_WORKER_BATCH_SIZE, CBC_WORKER_CONCURRENCY, CBC_WORKER_MAX_WORK_MS), optionally with a
+// new image in the same apply. Allowed property changes: the cron expression (Modify), the image (Modify), and those
+// three variables only (Create of the item or Modify of its value, identified by name in the predicted job). Every
+// value must equal the profile, through the same job invariants as any other worker apply. Caps, secrets, the
+// evidence tag, other variables, parallelism, timeout and retries cannot change here.
+export function checkWorkerSettingsUpdate(p, result, { enabled, imageDigest, compiledOk }) {
+  const problems = [];
+  const need = (cond, msg) => { if (!cond) problems.push(msg); };
+  need(enabled === true, "worker-settings-update is only defined with --enabled true");
+  need(DIGEST.test(imageDigest ?? ""), "the image digest the job will run (64 lowercase hex) is required, even if unchanged");
+  const job = workerJobModify(p, result, need, problems, "worker settings update", { imageDigest, compiledOk });
+  if (!job) return problems;
+
+  const envNames = ((job.after?.properties?.template?.containers ?? [])[0]?.env ?? []).map((e) => e?.name);
+  const settingsLeaf = (leaf) => {
+    const m = /^properties\.template\.containers\.0\.env\.(\d+)(\.value)?$/.exec(leaf.path);
+    if (!m || !Object.hasOwn(WORKER_SETTINGS_ENV, String(envNames[Number(m[1])]))) return false;
+    return m[2] ? leaf.type === "Modify" : leaf.type === "Create";
+  };
+  const CRON = "properties.configuration.scheduleTriggerConfig.cronExpression", IMAGE = "properties.template.containers.0.image";
+  const leaves = flattenDelta(job.delta);
+  for (const leaf of leaves) {
+    need(leaf.type === "NoEffect" || ([CRON, IMAGE].includes(leaf.path) && leaf.type === "Modify") || settingsLeaf(leaf),
+      `property change not allowed in a worker settings update: ${leaf.type ?? "?"} ${leaf.path}`);
+  }
+  need(leaves.some((l) => (l.path === CRON && l.type === "Modify") || settingsLeaf(l)),
+    "the delta changes neither the schedule nor a worker setting; use worker-image-update for an image-only change");
   return problems;
 }
 
@@ -532,7 +583,7 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
     if (problems.length) return { problems, summary: [] };
     return { problems: checkWebRollback(p, result, { enabled, imageDigest, compiledOk, principalId }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
   }
-  if (component === "worker-image-update") {
+  if (component === "worker-image-update" || component === "worker-settings-update") {
     const problems = validateProfile(p, { requireComplete: true });
     let compiledOk = false;
     if (compiledTemplate !== undefined) {
@@ -540,10 +591,11 @@ export function checkWhatIf(p, result, { component, enabled, imageDigest, princi
       for (const x of cp) problems.push("compiled template: " + x);
       compiledOk = cp.length === 0;
     }
-    if (principalId !== undefined && principalId !== null) problems.push("--principal-id is not used by worker-image-update (no role assignment may change)");
-    if (schemaEvidence !== undefined || liveTarget !== undefined) problems.push("schema and live-target evidence belong to the worker activation, not an image update; the job's existing evidence tag must stay unchanged");
+    if (principalId !== undefined && principalId !== null) problems.push(`--principal-id is not used by ${component} (no role assignment may change)`);
+    if (schemaEvidence !== undefined || liveTarget !== undefined) problems.push(`schema and live-target evidence belong to the worker activation, not ${component}; the job's existing evidence tag must stay unchanged`);
     if (problems.length) return { problems, summary: [] };
-    return { problems: checkWorkerImageUpdate(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
+    const check = component === "worker-image-update" ? checkWorkerImageUpdate : checkWorkerSettingsUpdate;
+    return { problems: check(p, result, { enabled, imageDigest, compiledOk }), summary: (result?.changes ?? []).map((c) => `${c?.changeType} ${c?.resourceId}`) };
   }
   const problems = [];
   const need = (cond, msg) => { if (!cond) problems.push(msg); };
@@ -754,7 +806,7 @@ function checkWorkerJob(p, ids, after, digest, compiledOk = false) {
   need(imageOk(p, ids, c.image, "cbc-azure-worker", digest), "image must be the approved cbc-azure-worker digest");
   const env = envMap(c);
   for (const name of env.keys()) {
-    need(["CBC_WORKER_DATABASE_URL", "CBC_WORKER_AZURE_CLIENT_ID", "AZURE_CLIENT_ID", "CBC_WEB_RISK_API_KEY", "CBC_WORKER_PROVIDER_DAILY_CAP", "CBC_WORKER_PROVIDER_MONTHLY_CAP"].includes(name), "unexpected environment variable " + name);
+    need(["CBC_WORKER_DATABASE_URL", "CBC_WORKER_AZURE_CLIENT_ID", "AZURE_CLIENT_ID", "CBC_WEB_RISK_API_KEY", "CBC_WORKER_PROVIDER_DAILY_CAP", "CBC_WORKER_PROVIDER_MONTHLY_CAP", ...Object.keys(WORKER_SETTINGS_ENV)].includes(name), "unexpected environment variable " + name);
     need(!/SUPABASE|INNGEST|SERVICE_ROLE|PASSWORD/i.test(name), "legacy credential variable " + name);
   }
   need(env.get("CBC_WORKER_DATABASE_URL")?.value === `postgres://${p.database.workerRole}@${p.database.host}:5432/${p.database.name}`, "worker must connect as " + p.database.workerRole + " without a password");
@@ -763,6 +815,9 @@ function checkWorkerJob(p, ids, after, digest, compiledOk = false) {
   for (const [name, e] of env) if (name !== "CBC_WEB_RISK_API_KEY") need(e?.secretRef === undefined, name + " must not be secret-backed");
   need(env.get("CBC_WORKER_PROVIDER_DAILY_CAP")?.value === String(p.worker.providerDailyCap) && !env.get("CBC_WORKER_PROVIDER_DAILY_CAP")?.secretRef, "the daily provider cap must be " + p.worker.providerDailyCap);
   need(env.get("CBC_WORKER_PROVIDER_MONTHLY_CAP")?.value === String(p.worker.providerMonthlyCap) && !env.get("CBC_WORKER_PROVIDER_MONTHLY_CAP")?.secretRef, "the monthly provider cap must be " + p.worker.providerMonthlyCap);
+  for (const [name, field] of Object.entries(WORKER_SETTINGS_ENV)) {
+    need(env.get(name)?.value === String(p.worker[field]) && !env.get(name)?.secretRef, `${name} must be ${p.worker[field]} (worker.${field})`);
+  }
   need(identityRef(env.get("CBC_WORKER_AZURE_CLIENT_ID")?.value, p.worker.workerIdentityName), "CBC_WORKER_AZURE_CLIENT_ID must be the worker identity");
   need(identityRef(env.get("AZURE_CLIENT_ID")?.value, p.web.webIdentityName), "AZURE_CLIENT_ID (identity-separation check) must be the web identity");
   return problems;
@@ -934,7 +989,7 @@ if (isMain(import.meta.url)) {
   }
   const profilePath = arg("profile"), whatifPath = arg("whatif"), component = arg("component"), enabledRaw = arg("enabled");
   if (!profilePath || !whatifPath || !component || !["true", "false"].includes(enabledRaw ?? "")) {
-    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|web-cutover|web-rollback|worker|worker-image-update|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
+    console.error("usage: check-cleanstart-whatif.mjs --profile <p.json> --component web|web-cutover|web-rollback|worker|worker-image-update|worker-settings-update|worker-identity|network --enabled true|false --whatif <w.json> [--image-digest <hex>] [--principal-id <guid>] [--schema-evidence <file>] [--live-target-evidence <file>] [--compiled-template <component .arm.json>]");
     process.exit(2);
   }
   const { problems, summary } = checkWhatIf(JSON.parse(readFileSync(profilePath, "utf8")), JSON.parse(readFileSync(whatifPath, "utf8")),

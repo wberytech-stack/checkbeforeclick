@@ -345,11 +345,11 @@ export default function AzureScanPage() {
 
   return (
     <div className={isDark ? "dark" : ""}>
-      <a href="#security-main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-az-ac focus:px-4 focus:py-2 focus:text-white">
+      <a href="#security-main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-az-ac focus:px-4 focus:py-2 focus:text-az-on-ac">
         Skip to main content
       </a>
-      <div className="min-h-screen bg-az-bg font-sans text-az-tx transition-colors">
-        <header className="border-b border-az-ln bg-az-bg2">
+      <div className="min-h-screen bg-az-bg font-sans text-az-tx">
+        <header className="az-gold-rule border-b border-az-ln bg-az-bg2">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
             <a href="/azure/welcome" aria-label="CheckBeforeClick home" className={`rounded-lg ${focus}`}>
               <BrandLockup caption="Security Center" />
@@ -390,7 +390,7 @@ export default function AzureScanPage() {
               {navItems.map(({ href, label, Icon, current }) => (
                 <a key={href} href={href} aria-current={current ? "page" : undefined} title={navCollapsed ? label : undefined}
                   className={`flex items-center gap-3 rounded-lg px-3 py-2.5 ${focus} ${current ? "bg-az-ac-soft font-semibold text-az-tx" : "text-az-mu hover:bg-az-rs hover:text-az-tx"}`}>
-                  <Icon size={18} aria-hidden="true" className={current ? "text-az-ac-tx" : ""} />
+                  <Icon size={18} aria-hidden="true" className={current ? "text-az-ac-tx" : "text-az-br/70"} />
                   <span className={navCollapsed ? "sr-only" : ""}>{label}</span>
                 </a>
               ))}
@@ -418,7 +418,7 @@ export default function AzureScanPage() {
             {authState === "signed_out" && (
               <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-az-ln bg-az-ac-soft p-4 text-sm">
                 <p>{sessionEnded ? "Your session ended. Sign in again to continue." : "Sign in or create an account to analyze URLs and see your scan history."}</p>
-                <a href="/auth/azure/start" className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-az-ac px-4 text-xs font-semibold text-white hover:bg-az-ac-hover ${focus}`}>
+                <a href="/auth/azure/start" className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-az-ac px-4 text-xs font-semibold text-az-on-ac hover:bg-az-ac-hover ${focus}`}>
                   <LogIn size={15} aria-hidden="true" /> Sign in or create account
                 </a>
               </div>
@@ -430,7 +430,7 @@ export default function AzureScanPage() {
             )}
             <div id="overview" className="mb-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-br">Link intelligence</p>
-              <h1 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl">Check a link</h1>
+              <h1 className="mt-1.5 font-display text-3xl font-semibold tracking-[-0.01em] sm:text-4xl">Check a link</h1>
             </div>
 
             <section id="analyze" aria-labelledby="analyze-heading" className="mb-6">
@@ -438,12 +438,12 @@ export default function AzureScanPage() {
               <form onSubmit={submit} aria-busy={busy} className="flex flex-col gap-2.5">
                 <label htmlFor="scan-url" className="text-sm font-semibold">URL to investigate</label>
                 <div className="az-shadow flex flex-wrap items-center gap-2 rounded-2xl border border-az-ln-strong bg-az-sf p-2">
-                  <ScanSearch size={20} aria-hidden="true" className="ml-2 shrink-0 text-az-cy" />
+                  <ScanSearch size={20} aria-hidden="true" className="ml-2 shrink-0 text-az-br" />
                   <input id="scan-url" type="url" inputMode="url" autoComplete="url" value={input}
                     onChange={(event) => setInput(event.target.value)}
                     placeholder="Paste a link, for example https://…" maxLength={2048} required
                     className={`min-h-12 min-w-0 flex-[1_1_14rem] rounded-xl bg-transparent px-2 font-mono text-[15px] text-az-tx placeholder:text-az-mu ${focus}`} />
-                  <button type="submit" disabled={busy || authState === "signed_out"} className={`inline-flex min-h-12 flex-none items-center gap-2 rounded-xl bg-az-ac px-6 text-sm font-semibold text-white hover:bg-az-ac-hover disabled:cursor-not-allowed disabled:opacity-55 ${focus}`}>
+                  <button type="submit" disabled={busy || authState === "signed_out"} className={`inline-flex min-h-12 flex-none items-center gap-2 rounded-xl bg-az-ac px-6 text-sm font-semibold text-az-on-ac hover:bg-az-ac-hover disabled:cursor-not-allowed disabled:bg-az-rs disabled:text-az-mu ${focus}`}>
                     {busy ? "Submitting…" : "Analyze URL"}
                   </button>
                 </div>

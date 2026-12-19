@@ -31,7 +31,7 @@ export function HeroCheckForm() {
           value={value} onChange={(event) => { setValue(event.target.value); setError(null); }}
           placeholder="https://" aria-describedby="hero-url-note"
           className="min-h-11 min-w-0 flex-[1_1_14rem] rounded-xl bg-transparent px-3 font-mono text-[15px] text-az-tx placeholder:text-az-mu focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-az-ac" />
-        <button type="submit" className="min-h-11 flex-none rounded-xl bg-az-ac px-5 text-sm font-semibold text-white hover:bg-az-ac-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-az-ac">
+        <button type="submit" className="min-h-11 flex-none rounded-xl bg-az-ac px-5 text-sm font-semibold text-az-on-ac hover:bg-az-ac-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-az-ac">
           Check link
         </button>
       </div>

@@ -36,7 +36,8 @@ The founder asked for this record on 2026-12-19 ("Record it"). It covers the web
 | about 10:30 | Founder | Read-only `az containerapp show`: live image `aefa829f…` | The rollback was found. `revision list --all` and the activity log (`Microsoft.App/containerApps/write`, two operations from the founder's account at 10:17:06 and 10:17:53) confirmed the sequence. ChatGPT reported that it ran no update command |
 | about 10:33 | Founder | Clean worktree of `732c9dc` (the current `master`, which includes #98); `git status --short` empty | Confirmed |
 | 10:3x | Founder | `az acr build -r crcbcprodcc001 -f Dockerfile.azure-web -t cbc-azure-web:732c9dcc89107ea039b47f5d2df33f44f3e27e22 .`, from the clean worktree | ACR run `cxa` Succeeded in 1m56s; digest `sha256:4c1597d562f196ebc0dbeb8088b495e3c2263b4c3eaf3625797c815e3ef0168f` |
-| 10:37:43 | Founder | `az containerapp update -g rg-cbc-prod-canadacentral-001 -n ca-cbc-azweb-cc-001 --image "crcbcprodcc001.azurecr.io/cbc-azure-web@sha256:4c1597d5…168f"` | Revision `--0000007`. **The written approval for `732c9dc` was requested but had not been given when this record was written** |
+| 10:37:43 | Founder | `az containerapp update -g rg-cbc-prod-canadacentral-001 -n ca-cbc-azweb-cc-001 --image "crcbcprodcc001.azurecr.io/cbc-azure-web@sha256:4c1597d5…168f"` | Revision `--0000007`. The founder ran the deploy first; the written approval followed (next row) |
+| after 10:40 | Founder | Approval, in the founder's own words: "I approve deploying master commit 732c9dc, image only" | Recorded. It was given after the deploy ran, not before |
 | about 10:39 | Agent, public GETs | Three checks a few seconds apart, then the six-path check | Every check showed the new design and the "Example only" card, with no "Dangerous — do not open" sample warning. `/api/healthz`, `/azure`, `/azure/welcome` 200; `/_next/image`, `/api/scan` 404; `/api/azure/session` 200 |
 | about 10:40 | Founder | `az containerapp revision list` (active only), full table pasted | One active revision, `--0000007`, Healthy, 100%, image `4c1597d5…168f` |
 
@@ -61,7 +62,7 @@ Claude Code's step 5 message put the deploy command and the rollback command nex
 
 ## Not done
 
-- **The written approval for `732c9dc`:** pending.
+- **The written approval for `732c9dc`:** given after the deploy (see the log). Next time, the approval should come first.
 - **A signed-in scan on `--0000007`:** not reported yet. The scan at 10:2x ran on the 18 December image, because it came after the 10:17:53 rollback.
 - **The worker deploy (Gate 021C):** not started.
 - **Clean-up:** the worktree `cbc-deploy-732c9dc`, and the empty folder `cbc-deploy-07b411a` (locked by an open window), are the founder's to remove.

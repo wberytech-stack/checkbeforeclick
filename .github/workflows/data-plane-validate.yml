@@ -54,7 +54,9 @@ jobs:
         run: node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/azure-data/test-azure-worker-controls.ts
 
       - name: Azure URL reputation processor (offline, no network)
-        run: node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/azure-data/test-azure-url-processor.ts
+        run: node --experimental-strip-types --import ./scripts/azure-auth/resolve-ts.mjs --disable-warning=ExperimentalWarning scripts/azure-data/test-azure-url-processor.ts
+      - name: Azure link-text signals (Gate 021F; offline, no network)
+        run: node --experimental-strip-types --import ./scripts/azure-auth/resolve-ts.mjs --disable-warning=ExperimentalWarning scripts/azure-data/test-azure-link-signals.ts
 
       - name: Azure pinned Web Risk adapter (mocked fetch, no paid calls)
         run: node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/azure-data/test-azure-web-risk.ts

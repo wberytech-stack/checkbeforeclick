@@ -29,7 +29,7 @@ function TrustIcon({ path }: { path: string }) {
 export default function AzureWelcomePage() {
   return (
     <AzureWelcomeTheme>
-      <header className="relative z-10 border-b border-az-ln bg-az-bg2/90 backdrop-blur">
+      <header className="az-gold-rule relative z-10 border-b border-az-ln bg-az-bg2/90 backdrop-blur">
         <nav aria-label="Main navigation" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <a href="/azure/welcome" aria-label="CheckBeforeClick home" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">
             <BrandLockup />
@@ -53,11 +53,11 @@ export default function AzureWelcomePage() {
           <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-5 pb-20 pt-14 sm:px-8 sm:pt-20 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pb-28">
             <div className="flex min-w-0 flex-col gap-6">
               <p className="inline-flex items-center gap-2 self-start rounded-full border border-az-ln bg-az-sf px-3.5 py-1.5 text-xs font-medium text-az-mu">
-                <span className="h-1.5 w-1.5 rounded-full bg-az-cy" aria-hidden="true" />
+                <span className="h-1.5 w-1.5 rounded-full bg-az-br" aria-hidden="true" />
                 Link intelligence for people and teams
               </p>
-              <h1 className="max-w-3xl text-[2.5rem] font-bold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-[4.25rem]">
-                Know the risk.<br /><span className="text-az-ac-tx">Before the click.</span>
+              <h1 className="max-w-3xl font-display text-[2.75rem] font-semibold leading-[1.02] tracking-[-0.02em] sm:text-6xl lg:text-[4.5rem]">
+                Know the risk.<br /><span className="italic text-az-br">Before the click.</span>
               </h1>
               <p className="max-w-xl text-base leading-7 text-az-mu sm:text-lg sm:leading-8">
                 Paste a suspicious link. We check its reputation and read the link itself, without ever opening it, then show you the verdict and the evidence behind it.
@@ -120,7 +120,7 @@ export default function AzureWelcomePage() {
         <section id="how-it-works" aria-labelledby="how-title" className="px-5 py-16 sm:px-8 sm:py-20">
           <div className="mx-auto max-w-7xl">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-br">How it works</p>
-            <h2 id="how-title" className="mt-3 max-w-2xl text-2xl font-bold tracking-tight sm:text-3xl">Three steps, and you never visit the link</h2>
+            <h2 id="how-title" className="mt-3 max-w-2xl font-display text-3xl font-semibold tracking-[-0.01em] sm:text-4xl">Three steps, and you never visit the link</h2>
             <ol className="mt-10 grid gap-8 md:grid-cols-3">
               {steps.map((step) => (
                 <li key={step.number} className="border-t border-az-ln-strong pt-5">
@@ -131,7 +131,7 @@ export default function AzureWelcomePage() {
               ))}
             </ol>
             <div className="mt-12 flex flex-wrap gap-3">
-              <a href="/azure" className="inline-flex min-h-12 items-center rounded-lg bg-az-ac px-6 text-sm font-semibold text-white hover:bg-az-ac-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">Open Security Center</a>
+              <a href="/azure" className="inline-flex min-h-12 items-center rounded-lg bg-az-ac px-6 text-sm font-semibold text-az-on-ac hover:bg-az-ac-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">Open Security Center</a>
               <a href="/auth/azure/start" className="inline-flex min-h-12 items-center rounded-lg border border-az-ln-strong px-6 text-sm font-semibold hover:bg-az-rs focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">Create account or sign in</a>
             </div>
           </div>

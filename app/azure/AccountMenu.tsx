@@ -46,7 +46,7 @@ export function AccountMenu({ account }: { account: AzureSessionAccount | null }
         onClick={() => setOpen((v) => !v)}
         className="inline-flex items-center gap-1.5 rounded-full border border-az-ln py-1 pl-1 pr-2 text-az-tx hover:bg-az-rs focus-visible:outline-2 focus-visible:outline-az-ac"
       >
-        <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full bg-az-ac text-xs font-bold text-white">
+        <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full bg-az-ac text-xs font-bold text-az-on-ac">
           {initials}
         </span>
         <ChevronDown size={14} aria-hidden="true" className={open ? "rotate-180 transition-transform" : "transition-transform"} />

@@ -92,6 +92,6 @@ export function scanPresentation(scan: AzureScanView["scan"], waitedSeconds = 0)
   if (scan.verdict === "dangerous")
     return { label: "Dangerous — do not open", description: "High-risk signals were detected. Do not visit this link." };
   if (scan.verdict === "suspicious")
-    return { label: "Use caution", description: "Signals suggest this link may be risky." };
+    return { label: "Use caution", description: "Warning signs were found in the link itself. Do not sign in, pay or download anything from it." };
   return { label: "Safety not confirmed", description: "No confirmed threat was returned; this does not prove the link is safe." };
 }

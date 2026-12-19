@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
-// Browser hardening for the Azure-only image. Scoped to CBC_AZURE_ONLY_MODE (set at
-// build time in Dockerfile.azure-web) so the legacy Vercel/Supabase build is unchanged.
+// Browser hardening for the Azure image. Scoped to CBC_AZURE_ONLY_MODE (set at build time
+// in Dockerfile.azure-web), so a local `next dev` without it keeps Next's defaults.
 // 'unsafe-inline' is required for Next's inline bootstrap scripts and styles; all other
 // sources are restricted to this origin, framing and plugins are denied.
 const azureSecurityHeaders = [
@@ -22,7 +22,7 @@ const azureSecurityHeaders = [
 
 const nextConfig: NextConfig = {
   // Gate 006B: emit .next/standalone (server.js + traced node_modules) for the
-  // Azure Container Apps image. Vercel builds use their own output handling.
+  // Azure Container Apps image.
   output: "standalone",
   // Gate 004E step 2: the Azure-only app uses no next/image, so switch the Image Optimization
   // API off there. With images.unoptimized, Next answers every /_next/image request with 404

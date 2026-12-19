@@ -1,116 +1,139 @@
 import type { Metadata } from "next";
 import { AzureWelcomeTheme } from "./theme";
+import { HeroCheckForm } from "./HeroCheckForm";
 import { AppearanceToggle } from "../../../src/client/AppearanceToggle";
 import { AzureFooter } from "../AzureFooter";
-import { ArrowRight, CheckCircle2, FileSearch, Fingerprint, LockKeyhole, ScanSearch, ShieldCheck } from "lucide-react";
+import { BrandLockup } from "../BrandMark";
+import { VerdictIcon } from "../VerdictUi";
 
 export const metadata: Metadata = {
   title: "CheckBeforeClick | Know the risk before the click",
   description: "Investigate suspicious links with clear verdicts and evidence-backed security intelligence.",
 };
 
-const features = [
-  {
-    Icon: ScanSearch,
-    title: "Analyze without opening",
-    description: "Submit a suspicious URL for reputation analysis without visiting the destination yourself.",
-  },
-  {
-    Icon: FileSearch,
-    title: "Understand the evidence",
-    description: "See the scan status, threat signals and supporting findings in one investigation view.",
-  },
-  {
-    Icon: LockKeyhole,
-    title: "Keep investigations private",
-    description: "Authenticated workspaces separate scan history and evidence by organization.",
-  },
+const steps = [
+  { number: "01", title: "Paste the link", detail: "Copy the suspicious link and paste it here or in the Security Center. Don't open it." },
+  { number: "02", title: "We check it without opening it", detail: "Its reputation is looked up and the link's own text is read. The site itself is never visited." },
+  { number: "03", title: "Decide with the evidence", detail: "Read the verdict, the reasons behind it and what to do next." },
 ] as const;
+
+/** Small decorative outline icons for the trust row (no icon-library dependency). */
+function TrustIcon({ path }: { path: string }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-az-cy">
+      <path d={path} />
+    </svg>
+  );
+}
 
 export default function AzureWelcomePage() {
   return (
     <AzureWelcomeTheme>
-      <header className="relative z-10 border-b border-slate-200 bg-white/90 dark:border-white/10 dark:bg-[#0c1727]/90">
+      <header className="relative z-10 border-b border-az-ln bg-az-bg2/90 backdrop-blur">
         <nav aria-label="Main navigation" className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <a href="/azure/welcome" aria-label="CheckBeforeClick home" className="inline-flex items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-400">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-700 dark:text-sky-300 ring-1 ring-blue-400/30" aria-hidden="true"><ShieldCheck size={23} /></span>
-            <span className="flex flex-col">
-              <span className="text-base font-bold tracking-tight">CheckBeforeClick</span>
-              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">Security intelligence</span>
-            </span>
+          <a href="/azure/welcome" aria-label="CheckBeforeClick home" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">
+            <BrandLockup />
           </a>
+          <div className="hidden items-center gap-7 text-sm text-az-mu md:flex">
+            <a href="#how-it-works" className="rounded hover:text-az-tx focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">How it works</a>
+            <a href="#limits" className="rounded hover:text-az-tx focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">What a check can tell you</a>
+          </div>
           <div className="flex items-center gap-2 sm:gap-3">
             <AppearanceToggle />
-            <a href="/azure" className="hidden rounded-lg px-3 py-2 text-sm font-medium sm:inline-block text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-blue-400">Security Center</a>
-            <a href="/auth/azure/start" className="inline-flex items-center gap-2 rounded-lg border border-blue-600/30 bg-blue-600/10 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-600/20 dark:border-sky-400/40 dark:bg-sky-400/10 dark:text-sky-100 dark:hover:bg-sky-400/20 focus-visible:outline-2 focus-visible:outline-blue-400">
-              Sign in <ArrowRight size={15} aria-hidden="true" />
+            <a href="/azure" className="hidden min-h-10 items-center rounded-lg px-3 text-sm font-medium text-az-mu hover:bg-az-rs hover:text-az-tx focus-visible:outline-2 focus-visible:outline-az-ac sm:inline-flex">Open Security Center</a>
+            <a href="/auth/azure/start" className="inline-flex min-h-10 items-center rounded-lg border border-az-ln-strong px-4 text-sm font-semibold text-az-tx hover:bg-az-rs focus-visible:outline-2 focus-visible:outline-az-ac">
+              Sign in
             </a>
           </div>
         </nav>
       </header>
 
       <main id="main">
-        <section className="relative isolate overflow-hidden">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_15%,rgba(37,99,235,0.24),transparent_50%),radial-gradient(ellipse_at_15%_70%,rgba(14,165,233,0.10),transparent_50%)]" />
-          <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-5 pb-20 pt-16 sm:px-8 sm:pt-24 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pb-28">
-            <div>
-              <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-sky-400/25 bg-sky-400/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-blue-800 dark:text-sky-200">
-                <span className="h-2 w-2 rounded-full bg-sky-400" aria-hidden="true" />
-                Clarity before action
+        <section className="az-hero-light relative isolate overflow-hidden">
+          <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-5 pb-20 pt-14 sm:px-8 sm:pt-20 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pb-28">
+            <div className="flex min-w-0 flex-col gap-6">
+              <p className="inline-flex items-center gap-2 self-start rounded-full border border-az-ln bg-az-sf px-3.5 py-1.5 text-xs font-medium text-az-mu">
+                <span className="h-1.5 w-1.5 rounded-full bg-az-cy" aria-hidden="true" />
+                Link intelligence for people and teams
               </p>
-              <h1 className="max-w-3xl text-4xl font-bold leading-[1.12] tracking-tight text-slate-950 dark:text-white sm:text-5xl lg:text-6xl">
-                Know the risk.<br /><span className="bg-gradient-to-r from-blue-700 to-sky-600 dark:from-sky-300 dark:to-blue-400 bg-clip-text text-transparent">Before the click.</span>
+              <h1 className="max-w-3xl text-[2.5rem] font-bold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-[4.25rem]">
+                Know the risk.<br /><span className="text-az-ac-tx">Before the click.</span>
               </h1>
-              <p className="mt-7 max-w-xl text-base leading-8 text-slate-600 dark:text-slate-300 sm:text-lg">
-                Suspicious link? Investigate its reputation, review the evidence and make a more informed decision—without opening the destination.
+              <p className="max-w-xl text-base leading-7 text-az-mu sm:text-lg sm:leading-8">
+                Paste a suspicious link. We check its reputation and read the link itself, without ever opening it, then show you the verdict and the evidence behind it.
               </p>
-              <div className="mt-9 flex flex-wrap gap-3">
-                <a href="/azure" className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-950/40 hover:bg-blue-400 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-300">
-                  Open Security Center <ArrowRight size={17} aria-hidden="true" />
-                </a>
-                <a href="/auth/azure/start" className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-slate-300 dark:border-white/25 px-6 py-3 text-sm font-semibold text-slate-950 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-300">
-                  Create account or sign in
-                </a>
-              </div>
-              <p className="mt-5 max-w-lg text-xs leading-6 text-slate-600 dark:text-slate-400">A reputation check is one signal, not proof that a link is safe. Never enter sensitive information on a site you do not trust.</p>
+              <HeroCheckForm />
+              <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-az-mu">
+                <li className="inline-flex items-center gap-2"><TrustIcon path="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM3 3l18 18" />Never opens the link</li>
+                <li className="inline-flex items-center gap-2"><TrustIcon path="M14 3H6v18h12V7l-4-4ZM9 12h6M9 16h6" />Shows the evidence</li>
+                <li className="inline-flex items-center gap-2"><TrustIcon path="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 8v5M12 16h.01" />Never calls a link &ldquo;safe&rdquo;</li>
+              </ul>
             </div>
 
-            <div aria-label="How a link investigation is organized" className="rounded-2xl border border-sky-300/15 bg-white/90 dark:bg-[#122238]/90 p-4 shadow-2xl shadow-black/30 sm:p-6">
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-4">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-950 dark:text-white"><ShieldCheck size={18} className="text-blue-700 dark:text-sky-300" aria-hidden="true" /> Investigation workflow</div>
-                <span className="rounded-full border border-slate-300 dark:border-white/15 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">How it works</span>
+            <figure aria-label="Sample investigation with illustrative data" className="az-shadow min-w-0 overflow-hidden rounded-2xl border border-az-ln bg-az-sf">
+              <figcaption className="flex items-center justify-between gap-3 border-b border-az-ln px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-az-mu">
+                <span>Sample investigation</span><span>Illustrative data</span>
+              </figcaption>
+              <div className="flex flex-col gap-4 p-5">
+                <p className="break-all font-mono text-[13px] leading-relaxed text-az-mu">
+                  https://login.northbank.com.<span className="rounded bg-az-dg-bg px-1 text-az-tx">account-verify.co</span>/session?id=…
+                </p>
+                <div className="flex items-center gap-4 rounded-xl bg-az-dg-bg p-4">
+                  <span className="text-az-dg"><VerdictIcon kind="dangerous" size={34} strokeWidth={2} /></span>
+                  <div>
+                    <p className="text-xl font-bold text-az-dg">Dangerous — do not open</p>
+                    <p className="mt-0.5 text-sm">High-risk signals were detected.</p>
+                  </div>
+                </div>
+                <dl className="flex flex-col gap-2 text-sm">
+                  <div className="flex justify-between gap-3 rounded-lg bg-az-rs px-3 py-2.5"><dt>Reputation match: phishing</dt><dd className="text-az-mu">Provider</dd></div>
+                  <div className="flex justify-between gap-3 rounded-lg bg-az-rs px-3 py-2.5"><dt>Main domain is <span className="font-mono">account-verify.co</span></dt><dd className="text-az-mu">Link text</dd></div>
+                </dl>
+                <p className="text-xs text-az-mu">&ldquo;Northbank&rdquo; is an invented name. This card shows how a result is laid out, not a real scan.</p>
               </div>
-              <ol className="mt-5 space-y-4">
-                {[
-                  { number: "01", title: "Submit a URL", detail: "Enter a suspicious link in the Security Center." },
-                  { number: "02", title: "Review the analysis", detail: "Follow the scan status and inspect available threat signals." },
-                  { number: "03", title: "Decide with context", detail: "Read the verdict and evidence before taking action." },
-                ].map((step) => (
-                  <li key={step.number} className="flex gap-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0b192b] p-4">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-xs font-bold text-blue-700 dark:text-sky-300">{step.number}</span>
-                    <div><p className="font-semibold text-slate-950 dark:text-white">{step.title}</p><p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">{step.detail}</p></div>
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-5 flex items-start gap-2 text-xs leading-6 text-slate-600 dark:text-slate-400"><CheckCircle2 size={16} className="mt-1 shrink-0 text-blue-700 dark:text-sky-300" aria-hidden="true" /> Designed to distinguish confirmed threats from inconclusive results.</p>
+            </figure>
+          </div>
+        </section>
+
+        <section id="limits" aria-labelledby="limits-title" className="border-y border-az-ln bg-az-bg2">
+          <h2 id="limits-title" className="sr-only">What a check can and cannot tell you</h2>
+          <div className="mx-auto grid max-w-7xl md:grid-cols-2">
+            <div className="border-az-ln px-5 py-12 sm:px-8 md:border-r">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-cy">What a check tells you</p>
+              <ul className="mt-4 list-disc space-y-2 pl-5 text-[15px] leading-7 text-az-mu">
+                <li>Whether a reputation provider has flagged the link.</li>
+                <li>Which site the link really points to, read from its own text.</li>
+                <li>What to do next, in plain words.</li>
+              </ul>
+            </div>
+            <div className="px-5 py-12 sm:px-8">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-ct">What it can&rsquo;t promise</p>
+              <ul className="mt-4 list-disc space-y-2 pl-5 text-[15px] leading-7 text-az-mu">
+                <li>A reputation check is one signal. No match is not proof that a link is safe.</li>
+                <li>New scam sites may not be listed yet.</li>
+                <li>A check that fails is never treated as clear.</li>
+              </ul>
             </div>
           </div>
         </section>
 
-        <section aria-labelledby="capabilities-title" className="border-t border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-[#0d192a] px-5 py-16 sm:px-8 sm:py-20">
+        <section id="how-it-works" aria-labelledby="how-title" className="px-5 py-16 sm:px-8 sm:py-20">
           <div className="mx-auto max-w-7xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700 dark:text-sky-300">Purpose-built security</p>
-            <h2 id="capabilities-title" className="mt-3 max-w-2xl text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Sophisticated intelligence. Clear decisions.</h2>
-            <div className="mt-9 grid gap-4 md:grid-cols-3">
-              {features.map(({ Icon, title, description }) => (
-                <article key={title} className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#13243a] p-6">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-sky-400/10 text-blue-700 dark:text-sky-300" aria-hidden="true"><Icon size={22} /></span>
-                  <h3 className="mt-5 text-lg font-semibold text-slate-950 dark:text-white">{title}</h3>
-                  <p className="mt-3 text-sm leading-7 text-slate-600 dark:text-slate-300">{description}</p>
-                </article>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-br">How it works</p>
+            <h2 id="how-title" className="mt-3 max-w-2xl text-2xl font-bold tracking-tight sm:text-3xl">Three steps, and you never visit the link</h2>
+            <ol className="mt-10 grid gap-8 md:grid-cols-3">
+              {steps.map((step) => (
+                <li key={step.number} className="border-t border-az-ln-strong pt-5">
+                  <span className="font-mono text-sm text-az-br">{step.number}</span>
+                  <h3 className="mt-3 text-lg font-semibold">{step.title}</h3>
+                  <p className="mt-2 text-sm leading-7 text-az-mu">{step.detail}</p>
+                </li>
               ))}
+            </ol>
+            <div className="mt-12 flex flex-wrap gap-3">
+              <a href="/azure" className="inline-flex min-h-12 items-center rounded-lg bg-az-ac px-6 text-sm font-semibold text-white hover:bg-az-ac-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">Open Security Center</a>
+              <a href="/auth/azure/start" className="inline-flex min-h-12 items-center rounded-lg border border-az-ln-strong px-6 text-sm font-semibold hover:bg-az-rs focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-az-ac">Create account or sign in</a>
             </div>
-            <p className="mt-8 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400"><Fingerprint size={16} aria-hidden="true" /> English-language experience · Built for security-conscious teams and individuals</p>
           </div>
         </section>
       </main>

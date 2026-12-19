@@ -10,15 +10,15 @@ Inspired by the way enterprise security consoles organise work: persistent left 
 
 Portal regions (desktop):
 1. Top bar: product mark, appearance control (Light/Dark/System), account action (Sign in / Sign out).
-2. Left navigation: Overview, Analyze URL, Investigation, Scan history; a short principle card ("a reputation result is one signal, never a guarantee").
-3. Overview: heading and three compact metrics (current scan, current verdict, evidence items).
-4. Primary action: prominent URL submission form beside the right-hand investigation panel.
-5. Right-side investigation and evidence panel: status, verdict, explanation, recommended action, evidence list.
+2. Left navigation (collapsible to icons at desktop width): Overview, Analyze URL, Investigation, Scan history; a short principle card ("a reputation result is one signal, never a guarantee").
+3. Overview: heading, a wide command-bar URL submission, then four compact metrics computed once from recent history (recent scans, needs attention, in progress, not confirmed). Gate 020P removed the per-scan metrics that repeated the investigation status.
+4. Primary action: the command bar; a link typed on the landing page pre-fills it (URL fragment plus this tab's sessionStorage, never auto-submitted).
+5. Investigation and evidence panel: while pending or processing, a progress view with real queue/checking steps and elapsed time; when finished, a large verdict with icon, explanation, recommended action, evidence list, and a link breakdown read only from the submitted link's text (main domain, prefix, scheme, path, query names; never fetched).
 6. Scan history: search, severity filter, sort, summary counts, per-row Inspect.
 Mobile: single column; the navigation collapses to an in-page link row; no horizontal scroll at 320 px.
 
 ## 3. Visual language
-- Palette: deep navy and graphite surfaces, one restrained blue accent for actions and focus, semantic colours only for severity (rose dangerous, amber suspicious, slate neutral). No decorative gradients on data surfaces; subtle gradient allowed on the landing hero only.
+- Palette ("Midnight & Sand", Gate 020P, founder-chosen direction B): midnight navy and graphite surfaces; one electric-blue accent for actions and focus; cyan only for live scan activity; a restrained sand-gold (`--az-br`) only for the brand mark, section labels and the landing hero light, never on a verdict or an action; semantic colours only for severity (rose dangerous, amber suspicious, slate neutral). Tokens live in `app/globals.css` as `--az-*` with light and dark values. No decorative gradients on data surfaces; a subtle radial light is allowed on the landing hero only.
 - Typography: Geist Sans (UI, headings) and Geist Mono (identifiers, URLs), bundled locally under SIL OFL 1.1 (`app/fonts/`). Scale: 12 px captions (never below 4.5:1 contrast), 14 px body, 16 px inputs, 24-40 px headings; tight tracking on large headings; sentence case.
 - Spacing: 4 px grid; cards use 20-24 px padding; consistent 12-16 px gaps; visible hierarchy by weight and size, not by colour alone.
 - Iconography: one outline icon family (lucide), decorative icons `aria-hidden`.

@@ -266,11 +266,13 @@ is reported as "not exercised", never as passed.
 - Never put secrets in URLs, logs, gate documents, or `.agents/` files.
 - Session-only credentials are cleared after use.
 
-## 12. Legacy data-access path
+## 12. Retired legacy stack
 
-- The Supabase service-role pattern is legacy-only. Do not deepen it.
-- Do not use `SUPABASE_SERVICE_ROLE_KEY` in any new path.
-- Restoring previously existing behavior is not deepening.
+- The legacy Supabase, Inngest and Vercel stack is retired (Gates 020Q and
+  020R, 2026-12-19). The application runs only on Azure.
+- Do not reintroduce Supabase, Inngest, Vercel or the Supabase service-role
+  pattern. Adding any of them back is a material architecture change
+  (section 6.3) and needs a founder-approved gate.
 
 ## 13. Dependencies
 
@@ -380,7 +382,7 @@ to sections 6.3 and 8; it does not replace or weaken them.
     an agent may use is a short-lived session credential the founder issues
     under section 20A item 2, which is never printed or stored.
 - **Vercel is retired.** The founder recorded Vercel's retirement in Gate
-  020Q (`docs/gates/gate-020q-vercel-retirement.md`, 2026-12-19), which
+  020Q (`docs/gates/gate-020q-legacy-retirement.md`, 2026-12-19), which
   ends the former transition rule while Vercel remained.
   - A merge into `master` deploys nowhere, and a merge approval no longer
     needs to acknowledge Vercel.

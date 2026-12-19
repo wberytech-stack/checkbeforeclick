@@ -113,7 +113,7 @@ Data created on Azure during the attempt stays in `cbc_cleanstart`; rollback doe
 
 ## 7. After a successful cutover (separate gates)
 
-- Record Vercel's retirement in a docs-only gate, then amend AGENTS.md section 20 (its transition rule). Done in Gate 020Q (`docs/gates/gate-020q-vercel-retirement.md`).
+- Record Vercel's retirement in a docs-only gate, then amend AGENTS.md section 20 (its transition rule). Done in Gate 020Q (`docs/gates/gate-020q-legacy-retirement.md`).
 - Retire Supabase.
 - Database firewall R3 (`docs/azure/gate-008e-private-network.md`): no standing firewall rules.
 - Reconcile `.agents/state.yaml`.

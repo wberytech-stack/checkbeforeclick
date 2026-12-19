@@ -1,13 +1,13 @@
 /** Pure, offline reading of a submitted link's own text for the investigation view (Gate 020P).
  * It never fetches, resolves or opens anything. It only splits the URL string the person submitted,
- * so every fact it returns is true of the text itself, not a claim about the destination. */
+ * so every fact it returns is true of the text itself.
+ *
+ * It deliberately does NOT infer a "main" or "registrable" domain: without a maintained public suffix list
+ * (a dependency decision for a separate gate), a guess would be wrong for shared hosting such as
+ * tenant.github.io or tenant.azurewebsites.net, and in a security product that is a false ownership cue. */
 export type AzureLinkBreakdown = {
-  /** Host name as the browser reads it (lower case; international names stay in their xn-- form). */
+  /** Full host name as the browser reads it (lower case; international names stay in their xn-- form). */
   host: string;
-  /** The part of the host that decides which site the link reaches, worked out with common domain-ending rules. */
-  mainDomain: string;
-  /** Everything before the main domain, chosen by whoever owns it. Null when there is none. */
-  prefix: string | null;
   scheme: "https" | "http";
   /** Path only; query values are never returned. */
   path: string;
@@ -17,8 +17,6 @@ export type AzureLinkBreakdown = {
   international: boolean;
 };
 
-/** Second-level labels that country domains commonly sell under (example: co.uk, com.au, co.ae). */
-const COUNTRY_SECOND_LEVEL = new Set(["co", "com", "net", "org", "gov", "edu", "ac", "sch", "mil", "ltd", "plc", "or", "ne", "go"]);
 const MAX_PATH = 160;
 const MAX_KEY = 40;
 
@@ -28,15 +26,10 @@ export function linkBreakdown(raw: string): AzureLinkBreakdown | null {
   try { url = new URL(raw.trim()); } catch { return null; }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  // IP literals and single-label hosts have no domain to explain.
+  // IP literals and single-label hosts are rejected before a scan is created; never explain them here.
   if (!host.includes(".") || host.includes(":") || /^\d+(\.\d+){3}$/.test(host)) return null;
   const labels = host.split(".");
   if (labels.some((label) => label.length === 0)) return null;
-  const last = labels[labels.length - 1];
-  const secondLast = labels[labels.length - 2];
-  const take = labels.length >= 3 && last.length === 2 && COUNTRY_SECOND_LEVEL.has(secondLast) ? 3 : 2;
-  const mainDomain = labels.slice(-take).join(".");
-  const prefix = labels.length > take ? labels.slice(0, -take).join(".") : null;
   const path = url.pathname.length > MAX_PATH ? url.pathname.slice(0, MAX_PATH) + "…" : url.pathname;
   const queryKeys: string[] = [];
   for (const key of url.searchParams.keys()) {
@@ -45,7 +38,7 @@ export function linkBreakdown(raw: string): AzureLinkBreakdown | null {
     if (queryKeys.length >= 8) break;
   }
   return {
-    host, mainDomain, prefix,
+    host,
     scheme: url.protocol === "https:" ? "https" : "http",
     path, queryKeys,
     international: labels.some((label) => label.startsWith("xn--")),

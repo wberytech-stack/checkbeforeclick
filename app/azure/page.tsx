@@ -36,12 +36,12 @@ const FILTER_CHIPS: ReadonlyArray<{ value: AzureHistoryFilter; label: string }> 
   { value: "suspicious", label: "Suspicious" }, { value: "active", label: "In progress" }, { value: "complete", label: "Completed" },
 ];
 
-/** Link text with the main domain set in bold, read from the text only (Gate 020P). */
+/** Link text with the full host name emphasised and the path muted (Gate 020P). No owner is inferred. */
 function LinkText({ raw, breakdown }: { raw: string; breakdown: AzureLinkBreakdown | null }) {
   if (!breakdown) return <span className="text-az-tx">{raw}</span>;
   return (
     <span className="text-az-mu">
-      {breakdown.prefix && <>{breakdown.prefix}.</>}<strong className="font-semibold text-az-tx">{breakdown.mainDomain}</strong>{breakdown.path !== "/" && breakdown.path}
+      <span className="text-az-tx">{breakdown.host}</span>{breakdown.path !== "/" && breakdown.path}
     </span>
   );
 }
@@ -51,7 +51,10 @@ const MAX_POLLS = 72;
 
 export default function AzureScanPage() {
   const [input, setInput] = useState("");
-  const [scanId, setScanId] = useState<string | null>(null);
+  // Gate 021B (PR #91): keep the selected URL with its scan ID. The editable form and refreshed
+  // history are independent and must never relabel an investigation in flight.
+  const [investigationTarget, setInvestigationTarget] = useState<{ id: string; rawInput: string } | null>(null);
+  const scanId = investigationTarget?.id ?? null;
   const [scan, setScan] = useState<AzureScanView | null>(null);
   const [busy, setBusy] = useState(false);
   const [loginRequired, setLoginRequired] = useState(false);
@@ -76,22 +79,6 @@ export default function AzureScanPage() {
   const [historyRange, setHistoryRange] = useState<HistoryRange>("any");
   const [navCollapsed, setNavCollapsed] = useState(false);
 
-  // Gate 020P: a link typed on the landing page arrives in the URL fragment (never sent to the server) and is kept
-  // for this tab across the sign-in round trip. It only pre-fills the form; the person still starts the check.
-  useEffect(() => {
-    let pending: string | null = null;
-    try {
-      pending = readPendingCheckHash(window.location.hash);
-      if (pending) {
-        window.sessionStorage.setItem(PENDING_CHECK_KEY, pending);
-        window.history.replaceState(null, "", window.location.pathname + window.location.search);
-      } else {
-        pending = readPendingCheckStored(window.sessionStorage.getItem(PENDING_CHECK_KEY));
-      }
-    } catch { /* storage blocked: the fragment value alone still pre-fills */ }
-    const value = pending;
-    if (value) setInput((current) => current || value);
-  }, []);
 
   // One place decides the signed-in state. When a signed-in browser is found signed out (expiry or revocation),
   // evidence and history from the old session are cleared from the screen at once.
@@ -104,7 +91,7 @@ export default function AzureScanPage() {
     if (sessionJustEnded(previous, next)) {
       generation.current++;
       setSessionEnded(true);
-      setScanId(null);
+      setInvestigationTarget(null);
       setScan(null);
       setHistory(null);
       setBusy(false);
@@ -260,6 +247,23 @@ export default function AzureScanPage() {
     };
   }, [applyAuth]);
 
+  // Gate 020P: a link typed on the landing page arrives in the URL fragment (never sent to the server) and is kept
+  // for this tab across the sign-in round trip. It only pre-fills the form; the person still starts the check.
+  useEffect(() => {
+    let pending: string | null = null;
+    try {
+      pending = readPendingCheckHash(window.location.hash);
+      if (pending) {
+        window.sessionStorage.setItem(PENDING_CHECK_KEY, pending);
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      } else {
+        pending = readPendingCheckStored(window.sessionStorage.getItem(PENDING_CHECK_KEY));
+      }
+    } catch { /* storage blocked: the fragment value alone still pre-fills */ }
+    const value = pending;
+    if (value) setInput((current) => current || value);
+  }, []);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -270,7 +274,7 @@ export default function AzureScanPage() {
       return;
     }
     generation.current++;
-    setScanId(null);
+    setInvestigationTarget(null);
     setScan(null);
     setSubmitError(null);
     setBusy(true);
@@ -302,7 +306,7 @@ export default function AzureScanPage() {
       if (!response.ok) throw new Error("Scan submission failed.");
       const id = parseScanCreated(await response.json());
       submittedAt.current[id] = Date.now();
-      setScanId(id);
+      setInvestigationTarget({ id, rawInput: normalized });
       setHistoryKey((value) => value + 1);
       setLoginRequired(false);
       try { window.sessionStorage.removeItem(PENDING_CHECK_KEY); } catch { /* storage blocked */ }
@@ -317,8 +321,7 @@ export default function AzureScanPage() {
   const kind = scan ? verdictKind(scan.scan.status, scan.scan.verdict) : null;
   const tone = kind ? VERDICT_TONE[kind] : null;
   const recentScans = history?.scans ?? [];
-  const selectedHistory = recentScans.find((item) => item.id === scanId);
-  const investigatedUrl = scan?.scan.raw_input ?? selectedHistory?.raw_input ?? input;
+  const investigatedUrl = scan?.scan.raw_input ?? investigationTarget?.rawInput ?? "";
   const breakdown = scanId ? linkBreakdown(investigatedUrl) : null;
   const rangeStart = historyRange === "any" ? 0 : Date.now() - RANGE_MS[historyRange];
   const filteredHistory = sortAzureHistory(filterAzureHistory(recentScans, historyQuery, historyFilter)
@@ -469,7 +472,7 @@ export default function AzureScanPage() {
             <section id="investigation" aria-labelledby="investigation-heading" aria-live="polite" className={`${card} overflow-hidden`}>
               <div className="flex items-center justify-between gap-3 border-b border-az-ln px-5 py-4">
                 <h2 id="investigation-heading" className="flex items-center gap-2 text-base font-semibold"><FileSearch size={18} className="text-az-ac-tx" aria-hidden="true" /> Investigation</h2>
-                {scanId && <button type="button" onClick={() => { setError(null); setRefreshKey((value) => value + 1); }}
+                {scanId && <button type="button" onClick={() => { setRefreshKey((value) => value + 1); }}
                   className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-az-ln px-3 text-xs font-semibold hover:bg-az-rs ${focus}`}>
                   <RefreshCw size={14} aria-hidden="true" /> Check again
                 </button>}
@@ -477,19 +480,27 @@ export default function AzureScanPage() {
               {error && <div role="alert" className={`m-5 ${notice}`}>
                 {error} {loginRequired && <a className="font-semibold underline" href="/auth/azure/start">Sign in with Microsoft</a>}
               </div>}
+              {scanId && (
+                <div className="border-b border-az-ln px-5 py-3 sm:px-7">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-mu">Submitted URL</p>
+                  <p data-investigation-target="" className="mt-1 break-all font-mono text-[13px] text-az-tx">{investigatedUrl}</p>
+                  {scan && error && <p className="mt-2 text-sm font-medium text-az-ct">Last retrieved result — it may be out of date. Check again to confirm the current status.</p>}
+                </div>
+              )}
               {!scanId ? (
                 <div className="m-5 flex min-h-44 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-az-ln-strong p-6 text-center">
                   <ScanSearch size={30} className="text-az-mu" aria-hidden="true" />
                   <p className="text-sm font-semibold">Ready for your first investigation</p>
                   <p className="max-w-xs text-xs text-az-mu">Submit a URL to see its status, risk explanation and available evidence here.</p>
                 </div>
+              ) : (!presentation || !kind || !tone) && error ? (
+                <p role="status" className="p-5 text-sm">Current scan status unavailable. No safety assessment is available here. Check again to retry.</p>
               ) : !presentation || !kind || !tone ? (
                 <div role="status" className="space-y-3 p-5"><span className="sr-only">Loading scan status…</span><div aria-hidden="true" className="cbc-skeleton h-20 w-full" /><div aria-hidden="true" className="cbc-skeleton h-4 w-2/3" /></div>
               ) : kind === "checking" ? (
                 <div>
                   <div className="h-[3px] overflow-hidden bg-az-rs" aria-hidden="true"><div className="az-sweep h-full w-[30%] bg-az-cy" /></div>
                   <div className="flex flex-col gap-5 p-5 sm:p-6">
-                    <p className="break-all font-mono text-[13px] text-az-mu">{investigatedUrl}</p>
                     <div className="flex flex-wrap items-baseline justify-between gap-3">
                       <p className={`text-2xl font-semibold ${tone.text}`}>{presentation.label}</p>
                       <p className="font-mono text-sm text-az-mu"><span className="sr-only">Time waited: </span>{formatElapsed(waitedSeconds)} elapsed</p>
@@ -527,7 +538,6 @@ export default function AzureScanPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-x-6 gap-y-1 border-b border-az-ln px-5 py-3 text-xs text-az-mu sm:px-7">
-                    <span className="break-all font-mono text-az-tx">{investigatedUrl}</span>
                     <span className="capitalize">{scan!.scan.status}</span>
                     <span>{scan!.evidence.length} evidence {scan!.evidence.length === 1 ? "item" : "items"}</span>
                   </div>
@@ -566,15 +576,13 @@ export default function AzureScanPage() {
                       {breakdown ? (
                         <>
                           <dl className="text-sm">
-                            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-b border-az-ln py-3"><dt className="text-az-mu">Main domain</dt><dd className="break-all font-mono font-medium">{breakdown.mainDomain}</dd></div>
-                            {breakdown.prefix && <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-b border-az-ln py-3"><dt className="text-az-mu">Prefix before it</dt><dd className="break-all font-mono">{breakdown.prefix}</dd></div>}
+                            <div className="flex flex-col gap-1 border-b border-az-ln py-3"><dt className="text-az-mu">Host name</dt><dd className="break-all font-mono font-medium">{breakdown.host}</dd></div>
                             <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-b border-az-ln py-3"><dt className="text-az-mu">Connection</dt><dd className="font-mono">{breakdown.scheme}</dd></div>
                             <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-3"><dt className="text-az-mu">Path</dt><dd className="break-all font-mono">{breakdown.path}</dd></div>
                             {breakdown.queryKeys.length > 0 && <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-t border-az-ln py-3"><dt className="text-az-mu">Query names</dt><dd className="break-all font-mono">{breakdown.queryKeys.join(", ")}</dd></div>}
                           </dl>
-                          {breakdown.prefix && <p className="rounded-xl bg-az-rs px-4 py-3 text-sm leading-relaxed">The link leads to a site under <span className="font-mono">{breakdown.mainDomain}</span>. The part before it, <span className="break-all font-mono">{breakdown.prefix}</span>, is chosen by whoever controls that domain, so a familiar name there proves nothing.</p>}
                           {breakdown.international && <p className="rounded-xl bg-az-ct-bg px-4 py-3 text-sm leading-relaxed">The host contains an international name (shown as xn--…). Such names can imitate familiar letters.</p>}
-                          <p className="text-xs leading-relaxed text-az-mu">Read from the link text in your browser using common domain-ending rules; the site was not opened. &ldquo;https&rdquo; means the connection is encrypted, not that the site is trustworthy.</p>
+                          <p className="text-xs leading-relaxed text-az-mu">Read from the link text in your browser; the site was not opened. A familiar name inside a host name does not show who runs the site. &ldquo;https&rdquo; means the connection is encrypted, not that the site is trustworthy.</p>
                         </>
                       ) : <p className="text-sm text-az-mu">This link&rsquo;s text could not be broken down.</p>}
                       <p className="mt-auto rounded-xl border border-az-ln px-4 py-3 text-xs leading-relaxed text-az-mu">A reputation result is one signal. No match is not proof that a link is safe, and new scam sites may not be listed yet.</p>
@@ -651,7 +659,7 @@ export default function AzureScanPage() {
                           <td className="block break-all px-0 py-1 font-mono text-[13px] lg:table-cell lg:max-w-[420px] lg:truncate lg:break-normal lg:px-5 lg:py-3.5" title={item.raw_input}><LinkText raw={item.raw_input} breakdown={linkBreakdown(item.raw_input)} /></td>
                           <td className="block px-0 py-1 lg:table-cell lg:px-3 lg:py-3.5"><span className="sr-only">Risk: </span><VerdictChip kind={verdictKind(item.status, item.verdict)} label={historyRiskLabel(item)} /></td>
                           <td className="block px-0 py-1 text-xs text-az-mu lg:table-cell lg:whitespace-nowrap lg:px-3 lg:py-3.5"><span className="sr-only">Submitted: </span>{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3.5"><button type="button" onClick={() => { submittedAt.current[item.id] ??= Date.parse(item.created_at); setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
+                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3.5"><button type="button" onClick={() => { submittedAt.current[item.id] ??= Date.parse(item.created_at); setInvestigationTarget({ id: item.id, rawInput: item.raw_input }); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
                             aria-label={"Inspect scan " + item.id}
                             className={`-mx-2 min-h-9 rounded-lg px-2 font-semibold text-az-ac-tx hover:bg-az-ac-soft ${focus}`}>Inspect</button></td>
                         </tr>

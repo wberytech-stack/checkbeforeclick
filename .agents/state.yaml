@@ -566,6 +566,12 @@ unmerged_gate_branches:
     verified_at: 2026-12-17
 
 gates:
+  "021B":
+    status: locally_validated_not_deployed
+    branch: feat/gate-021b-investigation-context
+    note: "Selected investigation URL and retained-result recovery; issue89. No live/browser acceptance claimed."
+    evidence: [{type: gate_doc, ref: docs/gates/gate-021b-investigation-context.md}]
+    verified_at: 2026-12-18
   "002":
     status: applied_to_cbc_prod
     evidence: [{type: file, ref: docs/azure/gate-002-production-apply-results.md}]

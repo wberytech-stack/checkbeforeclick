@@ -13,7 +13,7 @@ Portal regions (desktop):
 2. Left navigation (collapsible to icons at desktop width): Overview, Analyze URL, Investigation, Scan history; a short principle card ("a reputation result is one signal, never a guarantee").
 3. Overview: heading, a wide command-bar URL submission, then four compact metrics computed once from recent history (recent scans, needs attention, in progress, not confirmed). Gate 020P removed the per-scan metrics that repeated the investigation status.
 4. Primary action: the command bar; a link typed on the landing page pre-fills it (URL fragment plus this tab's sessionStorage, never auto-submitted).
-5. Investigation and evidence panel: while pending or processing, a progress view with real queue/checking steps and elapsed time; when finished, a large verdict with icon, explanation, recommended action, evidence list, and a link breakdown read only from the submitted link's text (main domain, prefix, scheme, path, query names; never fetched).
+5. Investigation and evidence panel: while pending or processing, a progress view with real queue/checking steps and elapsed time; when finished, a large verdict with icon, explanation, recommended action, evidence list, and a link breakdown read only from the submitted link's text (full host name, scheme, path, query names; never fetched, and no inferred owner or "main" domain, which would need a maintained public suffix list).
 6. Scan history: search, severity filter, sort, summary counts, per-row Inspect.
 Mobile: single column; the navigation collapses to an in-page link row; no horizontal scroll at 320 px.
 

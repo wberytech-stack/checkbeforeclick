@@ -76,7 +76,7 @@ export default function AzureWelcomePage() {
               </figcaption>
               <div className="flex flex-col gap-4 p-5">
                 <p className="break-all font-mono text-[13px] leading-relaxed text-az-mu">
-                  https://login.northbank.com.<span className="rounded bg-az-dg-bg px-1 text-az-tx">account-verify.co</span>/session?id=…
+                  https://login.northbank.com.account-verify.co/session?id=…
                 </p>
                 <div className="flex items-center gap-4 rounded-xl bg-az-dg-bg p-4">
                   <span className="text-az-dg"><VerdictIcon kind="dangerous" size={34} strokeWidth={2} /></span>
@@ -87,7 +87,7 @@ export default function AzureWelcomePage() {
                 </div>
                 <dl className="flex flex-col gap-2 text-sm">
                   <div className="flex justify-between gap-3 rounded-lg bg-az-rs px-3 py-2.5"><dt>Reputation match: phishing</dt><dd className="text-az-mu">Provider</dd></div>
-                  <div className="flex justify-between gap-3 rounded-lg bg-az-rs px-3 py-2.5"><dt>Main domain is <span className="font-mono">account-verify.co</span></dt><dd className="text-az-mu">Link text</dd></div>
+                  <div className="flex justify-between gap-3 rounded-lg bg-az-rs px-3 py-2.5"><dt>Host name shown in full, read from the link</dt><dd className="text-az-mu">Link text</dd></div>
                 </dl>
                 <p className="text-xs text-az-mu">&ldquo;Northbank&rdquo; is an invented name. This card shows how a result is laid out, not a real scan.</p>
               </div>
@@ -102,7 +102,7 @@ export default function AzureWelcomePage() {
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-cy">What a check tells you</p>
               <ul className="mt-4 list-disc space-y-2 pl-5 text-[15px] leading-7 text-az-mu">
                 <li>Whether a reputation provider has flagged the link.</li>
-                <li>Which site the link really points to, read from its own text.</li>
+                <li>The full host name and other parts of the link, read from its own text.</li>
                 <li>What to do next, in plain words.</li>
               </ul>
             </div>

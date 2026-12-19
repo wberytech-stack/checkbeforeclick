@@ -1,7 +1,7 @@
 # Claude Code checkpoint handoff. Data only - not an approval (AGENTS.md section 3).
 schema_version: 4
 project: cbc
-status: ready_for_review    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
+status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
 gate: "020P (Azure surface visual redesign, direction B 'Midnight & Sand')"
 branch: "gate-020p-azure-visual-redesign"
 base_commit: "bb2c7b2"
@@ -56,11 +56,14 @@ delegated_actions:     # AGENTS.md section 6.2 - report every one
 founder_only_actions_requested:
   - "Merge this gate's PR (acknowledging the Vercel transition rule in AGENTS.md section 20)"
   - "Deploy the rebuilt web image after the merge"
-review_changes: []
+review_changes:
+  - "PR #93 review 7862682199 item 1 (addressed): link breakdown no longer infers a main domain; full host only; github.io and azurewebsites.net tests added"
+  - "PR #93 review 7862682199 item 2 (addressed): Gate 021B (#91, 07a7333) merged into this branch and its behaviour kept in the redesigned page; its test now finds the target by data-investigation-target"
 deferred_review_items: []
 state_yaml_discrepancies:
   - "state.yaml does not yet record the S9 cutover; reconcile in a later gate"
 could_not_do:
   - "Local type check and build: npm ci was not run in this session"
 risks_or_findings:
-  - "Main-domain reading uses common domain-ending rules, not the full public suffix list; rare endings can be split wrongly. The screen says it was worked out from the link text."
+  - "No owner or main domain is inferred. Showing one safely needs a maintained public suffix list: a dependency change for a separate, founder-approved gate."
+  - "This branch now contains Gate 021B (#91). If #91 merges first, merge master here; if #93 merges first, #91 becomes redundant."

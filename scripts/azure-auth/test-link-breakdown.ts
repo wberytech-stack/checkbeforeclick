@@ -6,26 +6,22 @@ import { readPendingCheckHash, readPendingCheckStored } from "../../src/client/a
 let count = 0;
 function check(name: string, fn: () => void) { fn(); count++; console.log("PASS", name); }
 
-check("main domain after a look-alike prefix", () => {
+check("full host, scheme, path and query names from the link text", () => {
   const b = linkBreakdown("https://login.northbank.com.account-verify.co/session?id=abc&redirect=x")!;
-  assert.equal(b.mainDomain, "account-verify.co");
-  assert.equal(b.prefix, "login.northbank.com");
+  assert.equal(b.host, "login.northbank.com.account-verify.co");
   assert.equal(b.scheme, "https");
   assert.equal(b.path, "/session");
   assert.deepEqual(b.queryKeys, ["id", "redirect"]);
   assert.equal(b.international, false);
 });
-check("country second-level domains keep three labels", () => {
-  assert.equal(linkBreakdown("https://www.shop.co.uk/")!.mainDomain, "shop.co.uk");
-  assert.equal(linkBreakdown("https://portal.dewa.gov.ae/")!.mainDomain, "dewa.gov.ae");
-  assert.equal(linkBreakdown("https://bank.com.au/")!.mainDomain, "bank.com.au");
-});
-check("plain two-label host has no prefix", () => {
-  const b = linkBreakdown("http://example.org")!;
-  assert.equal(b.mainDomain, "example.org");
-  assert.equal(b.prefix, null);
-  assert.equal(b.scheme, "http");
-});
+for (const raw of ["https://tenant.github.io/", "https://tenant.azurewebsites.net/login", "https://www.shop.co.uk/", "https://portal.dewa.gov.ae/"]) {
+  check("no inferred owner or main domain for " + raw, () => {
+    const b = linkBreakdown(raw)!;
+    assert.equal(b.host, new URL(raw).hostname);
+    assert.deepEqual(Object.keys(b).sort(), ["host", "international", "path", "queryKeys", "scheme"]);
+  });
+}
+check("http scheme reported", () => assert.equal(linkBreakdown("http://example.org")!.scheme, "http"));
 check("query values are never returned", () => {
   const b = linkBreakdown("https://a.example.net/p?token=SECRETVALUE&token=again")!;
   assert.deepEqual(b.queryKeys, ["token"]);

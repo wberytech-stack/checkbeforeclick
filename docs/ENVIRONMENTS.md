@@ -9,6 +9,11 @@ In VS Code: Ctrl+A, delete, paste this, save.
 > **This document must never contain secret values** — no keys, no tokens, not even
 > partial keys. Project refs and URLs only (these are non-sensitive identifiers).
 
+> **Historical (Gate 020Q, 2026-12-19).** Vercel is retired and `checkbeforeclick.com`
+> is served by Azure. Every Vercel URL, project and environment variable below
+> describes the former setup and no longer exists. See
+> `docs/gates/gate-020q-vercel-retirement.md`.
+
 ## 1. Purpose & scope
 
 Defines the environment-separation model for CheckBeforeClick: which backend each

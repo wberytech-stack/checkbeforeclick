@@ -379,15 +379,14 @@ to sections 6.3 and 8; it does not replace or weaken them.
     Vault value, or Container Apps secret (section 11). The only credential
     an agent may use is a short-lived session credential the founder issues
     under section 20A item 2, which is never printed or stored.
-- **Transition rule while Vercel remains.** The Vercel rules in sections
-  6.3 and 8, and any added by later amendments, stay in force, unchanged,
-  until the founder records Vercel's retirement in a docs-only gate.
-  - Until then, a merge into `master` is still a Vercel production
-    deployment, and the merge approval must acknowledge it.
-  - Azure deployments always need their separate approval under this
-    section.
-  - Only after the recorded retirement may the founder remove the
-    Vercel-specific rules, by amendment.
+- **Vercel is retired.** The founder recorded Vercel's retirement in Gate
+  020Q (`docs/gates/gate-020q-vercel-retirement.md`, 2026-12-19), which
+  ends the former transition rule while Vercel remained.
+  - A merge into `master` deploys nowhere, and a merge approval no longer
+    needs to acknowledge Vercel.
+  - Every deployment is an Azure deployment and needs its separate
+    approval under this section.
+  - Sections 6.3 and 8 apply unchanged.
 
 ## 20A. Recorded Azure operating authorizations (hard rule)
 

@@ -86,24 +86,34 @@ Stage S9 of the plan in `docs/azure/gate-008d-cutover-readiness.md` section 6: "
 1. `https://checkbeforeclick.com` presents a valid certificate for the name, and `/api/healthz` returns 200.
 2. Founder: sign up with a **new** account on `https://checkbeforeclick.com`; the `__Host-cbc-session` cookie is on `checkbeforeclick.com`.
 3. Founder: one scan reaches a final result within a few worker runs; it is never shown as "safe" while pending.
-4. Vercel Production is unchanged (still `c8c4d6b`), so rollback stays possible.
+4. Vercel Production is unchanged (still `c8c4d6b`), so rollback stays possible. (Gate 020Q, 2026-12-19: no longer applies. Vercel is retired; see section 6.)
 5. Then, as separate founder decisions:
    - remove the default-domain redirect URI in Entra;
    - raise DNS TTLs back to normal.
 
 ## 6. Rollback
 
-Undo in this order; each step is a founder action:
+**Gate 020Q, 2026-12-19: the rollback to Vercel no longer exists.** The founder deleted the Vercel account and team, so there is no Vercel deployment to return to. Do **not** restore the "before" DNS records from step 3.2: they would point `checkbeforeclick.com` at Vercel, which no longer serves this project, so the site would go down, and whoever controls a Vercel project that claims the domain could serve it.
 
-1. **DNS:** restore the captured "before" records from step 3.2. With TTL 300, most clients return to Vercel within minutes.
-2. **Web app:** redeploy the previous parameters (default-domain `publicOrigin`, `minReplicas` 0) with the same approval rules as step 4.3. Until then, sign-in on the default domain fails, because the redirect goes to `checkbeforeclick.com`. Before the deployment, run the what-if through `node scripts/azure-data/check-cleanstart-whatif.mjs --component web-rollback --profile infra/azure/cleanstart/cutover-profile.json --enabled true --whatif <what-if.json> --image-digest <hex> --compiled-template <web.arm.json> --principal-id <web identity principal ID>` (Gates 020K and 020M). It accepts only a `Modify` of the web app back to the profile's `web` section: the default origin, `minReplicas` 0, no custom domain binding, and the approved image. The managed certificate stays in the environment; the template never deletes it.
-3. **Entra:** removing the added redirect URI is optional; it is harmless while DNS points at Vercel.
+**Rollback now means returning the web app to its previous Azure revision.** The app runs in single revision mode (`activeRevisionsMode: 'Single'` in `infra/azure/hosting/azure-only-web.bicep`), so only one revision serves traffic at a time. Each step is a founder action under AGENTS.md section 20 (approval naming the environment and the image):
+
+1. Identify the previous approved image digest from the gate log of the last deployment (for example the Gate 020A or 020G records). The custom domain, certificate and `publicOrigin` `https://checkbeforeclick.com` stay as they are.
+2. Redeploy the web app with that digest, with the same what-if guard and approval as a normal web deployment. Reactivating the previous revision, if Azure still holds it, is equivalent and needs the same approval.
+3. Check `https://checkbeforeclick.com/api/healthz` returns 200 and sign-in still works.
+
+A bad worker release is rolled back the same way, with the previous worker image digest.
+
+The original cutover rollback below is kept only as a record. Its step 1 must not be used, and step 2 would move sign-in back to the default domain while nothing else serves `checkbeforeclick.com`.
+
+1. **DNS (retired, do not use):** restore the captured "before" records from step 3.2. With TTL 300, most clients return to Vercel within minutes.
+2. **Web app (record only):** redeploy the previous parameters (default-domain `publicOrigin`, `minReplicas` 0) with the same approval rules as step 4.3. Until then, sign-in on the default domain fails, because the redirect goes to `checkbeforeclick.com`. Before the deployment, run the what-if through `node scripts/azure-data/check-cleanstart-whatif.mjs --component web-rollback --profile infra/azure/cleanstart/cutover-profile.json --enabled true --whatif <what-if.json> --image-digest <hex> --compiled-template <web.arm.json> --principal-id <web identity principal ID>` (Gates 020K and 020M). It accepts only a `Modify` of the web app back to the profile's `web` section: the default origin, `minReplicas` 0, no custom domain binding, and the approved image. The managed certificate stays in the environment; the template never deletes it.
+3. **Entra (record only):** removing the added redirect URI is optional; it is harmless while DNS points at Vercel.
 
 Data created on Azure during the attempt stays in `cbc_cleanstart`; rollback does not delete it.
 
 ## 7. After a successful cutover (separate gates)
 
-- Record Vercel's retirement in a docs-only gate, then amend AGENTS.md section 20 (its transition rule).
+- Record Vercel's retirement in a docs-only gate, then amend AGENTS.md section 20 (its transition rule). Done in Gate 020Q (`docs/gates/gate-020q-vercel-retirement.md`).
 - Retire Supabase.
 - Database firewall R3 (`docs/azure/gate-008e-private-network.md`): no standing firewall rules.
 - Reconcile `.agents/state.yaml`.

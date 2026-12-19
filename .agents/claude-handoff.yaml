@@ -2,55 +2,68 @@
 schema_version: 4
 project: cbc
 status: in_progress    # in_progress | ready_for_review (Gate 005A orchestrator); ready_for_review only after head_commit is pushed
-gate: "020P (post-cutover record, security acceptance test steps, state.yaml update)"
-branch: "gate-020p-post-cutover-record"
-base_commit: "bb2c7b2"   # master after #88
-head_commit: "bb2c7b2"   # the gate commit carrying this file sits on top; status stays in_progress
-date: "2026-12-18"
+gate: "020P (Azure surface visual redesign, direction B 'Midnight & Sand')"
+branch: "gate-020p-azure-visual-redesign"
+base_commit: "bb2c7b2"
+head_commit: "7b16ae5"   # gate commit; this handoff update sits on top
+date: "2026-12-19"
 summary: >-
-  Docs only. Logs the Entra redirect URI fix, the first scan on the public domain, the merges of #87 and #88, the web
-  image build cx6 from bb2c7b2 and the founder's image-only deploy (revision --0000004), with read-only post-checks.
-  Gives the founder exact steps for T1 new-account sign-up, T2 account B gets 404 on account A's scan, T3 429 with
-  Retry-After. Updates state.yaml: TLS and S9 blockers resolved, web image on master, worker image still d43dc43, new
-  post-cutover-acceptance blocker listing the open items.
+  Visual redesign of /azure/welcome and /azure to the founder's 2026-12-16 brief (sections 24-25), direction B chosen
+  by the founder on 2026-12-19 ("Build B"). Design tokens (--az-*), new landing with a link box that hands the link to
+  the Security Center in the URL fragment (pre-fill only), command-bar submission, history-based metrics, waiting
+  progress view, large verdict with icon, a link breakdown read only from the link text, history chips and date
+  filter. Verdict wording and truthfulness rules unchanged. No server, API, dependency, migration or Azure change.
 changed_files:
-  - "docs/gates/gate-020p-post-cutover-record.md"
-  - ".agents/state.yaml"
+  - "app/globals.css"
+  - "app/azure/page.tsx"
+  - "app/azure/welcome/page.tsx"
+  - "app/azure/welcome/theme.tsx"
+  - "app/azure/welcome/HeroCheckForm.tsx (new)"
+  - "app/azure/BrandMark.tsx (new)"
+  - "app/azure/VerdictUi.tsx (new)"
+  - "app/azure/AccountMenu.tsx"
+  - "app/azure/AzureFooter.tsx"
+  - "src/client/AppearanceToggle.tsx"
+  - "src/client/azureLinkBreakdown.ts (new)"
+  - "src/client/azureVerdictUi.ts (new)"
+  - "src/client/azurePendingCheck.ts (new)"
+  - "scripts/azure-auth/test-link-breakdown.ts (new)"
+  - ".github/workflows/azure-oidc-validate.yml (one test step added)"
+  - "docs/design/azure-product-design-spec.md"
+  - "docs/gates/gate-020p-azure-visual-redesign.md"
   - ".agents/claude-handoff.yaml (this file)"
 commands_run:
-  - "az containerapp job execution list / job show; az acr manifest list-metadata (read-only, record item 1)"
-  - "az acr build ... cbc-azure-web:bb2c7b2... (record item 3, run cx6)"
-  - "az containerapp show / revision list; HTTPS GETs (record items 1 and 5)"
-  - "node scripts/state-reconcile/cli.ts --write then --check"
+  - "node --import ./scripts/azure-auth/resolve-ts.mjs scripts/azure-auth/test-link-breakdown.ts"
+  - "test-scan-ui.ts, test-history-ui.ts, test-theme.ts, test-session-ui.ts, test-azure-web-routing.ts, test-security-headers.mjs"
+  - "bun build --no-bundle on each changed .ts/.tsx (syntax only)"
 validation:
-  build: "not applicable: docs and state only"
+  build: "not run locally (no npm ci); on PR #93 at 7b16ae5 CI passed: oidc (tsc, all Node suites, Docker build, container tests), data-plane, compiled-iac, Vercel Preview"
   results:
-    - "state-reconcile --check: consistent; test-reconcile 22/0; test-orchestrator 21/0; state.yaml parses"
+    - "link breakdown 28/0; history UI 40/0; theme 18/0; session UI 40/0; routing 42/0; security headers 4/0; scan UI all PASS"
   not_exercised:
-    - "T1-T3 security acceptance tests (founder)"
+    - "tsc, next build, container and standalone tests, hosting safety (need npm ci; CI runs them)"
+    - "screenshot validation in a browser (spec section 10)"
+    - "signed-in states against live data"
 git_status_short: ""
-git_diff_stat: "3 files"
+git_diff_stat: "18 files"
 delegated_actions:     # AGENTS.md section 6.2 - report every one
   local_commits: ["the gate 020P commit"]
-  pushed_branches: ["gate-020p-post-cutover-record"]
-  draft_prs: []
-  founder_instructed_actions:
-    - "PR #87 merged: cd9d98b; PR #88 merged: bb2c7b2 (2026-12-18, --admin, Vercel acknowledged)"
-  azure_actions_by_agent:
-    - "ACR run cx6 (web image from bb2c7b2); read-only show/list and post-checks"
-  azure_actions_by_founder:
-    - "az containerapp update to cbc-azure-web@sha256:aefa829f... -> revision --0000004"
-    - "Entra redirect URI https://checkbeforeclick.com/auth/callback (founder screenshot)"
+  pushed_branches: ["gate-020p-azure-visual-redesign"]
+  draft_prs: ["https://github.com/wberytech-stack/checkbeforeclick/pull/93"]
+  founder_instructed_actions: []
+  azure_actions_by_agent: []
+  azure_actions_by_founder: []
 founder_only_actions_requested:
-  - "Run T1-T3 (docs/gates/gate-020p-post-cutover-record.md section 2) and report results"
-  - "Merge this PR (acknowledging Vercel)"
-  - "Decide the next gates from blockers.post-cutover-acceptance"
-  - "az logout when today's Azure work ends"
-review_changes: []
+  - "Merge this gate's PR (acknowledging the Vercel transition rule in AGENTS.md section 20)"
+  - "Deploy the rebuilt web image after the merge"
+review_changes:
+  - "PR #93 review 7862682199 item 1 (addressed): link breakdown no longer infers a main domain; full host only; github.io and azurewebsites.net tests added"
+  - "PR #93 review 7862682199 item 2 (addressed): Gate 021B (#91, 07a7333) merged into this branch and its behaviour kept in the redesigned page; its test now finds the target by data-investigation-target"
 deferred_review_items: []
-state_yaml_discrepancies: []
+state_yaml_discrepancies:
+  - "state.yaml does not yet record the S9 cutover; reconcile in a later gate"
 could_not_do:
-  - "Log Analytics query: needs the log-analytics CLI extension; installing extensions is outside the record"
+  - "Local type check and build: npm ci was not run in this session"
 risks_or_findings:
-  - "Worker image still d43dc43 (not rebuilt from master)"
-  - "Any later web template deployment must pass webImageSha256=aefa829f... explicitly"
+  - "No owner or main domain is inferred. Showing one safely needs a maintained public suffix list: a dependency change for a separate, founder-approved gate."
+  - "This branch now contains Gate 021B (#91). If #91 merges first, merge master here; if #93 merges first, #91 becomes redundant."

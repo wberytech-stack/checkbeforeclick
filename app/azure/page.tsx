@@ -1,9 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Activity, FileSearch, History, LayoutDashboard, LogIn, Monitor, Moon, RefreshCw, ScanSearch, Search, ShieldCheck, Sun } from "lucide-react";
+import { FileSearch, History, LayoutDashboard, LogIn, Monitor, Moon, RefreshCw, ScanSearch, Search, Sun } from "lucide-react";
 import { AzureFooter } from "./AzureFooter";
 import { AccountMenu } from "./AccountMenu";
+import { BrandLockup } from "./BrandMark";
+import { VERDICT_TONE, VerdictChip, VerdictIcon } from "./VerdictUi";
+import { linkBreakdown, type AzureLinkBreakdown } from "../../src/client/azureLinkBreakdown";
+import { verdictKind, formatElapsed } from "../../src/client/azureVerdictUi";
+import { PENDING_CHECK_KEY, readPendingCheckHash, readPendingCheckStored } from "../../src/client/azurePendingCheck";
 import { nextAuthState, parseSessionAccount, sessionJustEnded, type AzureAuthState, type AzureSessionAccount } from "../../src/client/azureSessionUi";
 import { useAzureTheme } from "../../src/client/useAzureTheme";
 import {
@@ -24,12 +29,32 @@ import {
   parseAzureScanHistory,
 } from "../../src/client/azureHistoryUi";
 
+type HistoryRange = "any" | "24h" | "7d" | "30d";
+const RANGE_MS: Record<HistoryRange, number> = { any: 0, "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000 };
+const FILTER_CHIPS: ReadonlyArray<{ value: AzureHistoryFilter; label: string }> = [
+  { value: "all", label: "All" }, { value: "attention", label: "Needs attention" }, { value: "dangerous", label: "Dangerous" },
+  { value: "suspicious", label: "Suspicious" }, { value: "active", label: "In progress" }, { value: "complete", label: "Completed" },
+];
+
+/** Link text with the full host name emphasised and the path muted (Gate 020P). No owner is inferred. */
+function LinkText({ raw, breakdown }: { raw: string; breakdown: AzureLinkBreakdown | null }) {
+  if (!breakdown) return <span className="text-az-tx">{raw}</span>;
+  return (
+    <span className="text-az-mu">
+      <span className="text-az-tx">{breakdown.host}</span>{breakdown.path !== "/" && breakdown.path}
+    </span>
+  );
+}
+
 const POLL_INTERVAL_MS = 2500;
 const MAX_POLLS = 72;
 
 export default function AzureScanPage() {
   const [input, setInput] = useState("");
-  const [scanId, setScanId] = useState<string | null>(null);
+  // Gate 021B (PR #91): keep the selected URL with its scan ID. The editable form and refreshed
+  // history are independent and must never relabel an investigation in flight.
+  const [investigationTarget, setInvestigationTarget] = useState<{ id: string; rawInput: string } | null>(null);
+  const scanId = investigationTarget?.id ?? null;
   const [scan, setScan] = useState<AzureScanView | null>(null);
   const [busy, setBusy] = useState(false);
   const [loginRequired, setLoginRequired] = useState(false);
@@ -51,6 +76,9 @@ export default function AzureScanPage() {
   const [historyQuery, setHistoryQuery] = useState("");
   const [historyFilter, setHistoryFilter] = useState<AzureHistoryFilter>("all");
   const [historySort, setHistorySort] = useState<"newest" | "oldest" | "severity">("newest");
+  const [historyRange, setHistoryRange] = useState<HistoryRange>("any");
+  const [navCollapsed, setNavCollapsed] = useState(false);
+
 
   // One place decides the signed-in state. When a signed-in browser is found signed out (expiry or revocation),
   // evidence and history from the old session are cleared from the screen at once.
@@ -63,7 +91,7 @@ export default function AzureScanPage() {
     if (sessionJustEnded(previous, next)) {
       generation.current++;
       setSessionEnded(true);
-      setScanId(null);
+      setInvestigationTarget(null);
       setScan(null);
       setHistory(null);
       setBusy(false);
@@ -219,6 +247,23 @@ export default function AzureScanPage() {
     };
   }, [applyAuth]);
 
+  // Gate 020P: a link typed on the landing page arrives in the URL fragment (never sent to the server) and is kept
+  // for this tab across the sign-in round trip. It only pre-fills the form; the person still starts the check.
+  useEffect(() => {
+    let pending: string | null = null;
+    try {
+      pending = readPendingCheckHash(window.location.hash);
+      if (pending) {
+        window.sessionStorage.setItem(PENDING_CHECK_KEY, pending);
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      } else {
+        pending = readPendingCheckStored(window.sessionStorage.getItem(PENDING_CHECK_KEY));
+      }
+    } catch { /* storage blocked: the fragment value alone still pre-fills */ }
+    const value = pending;
+    if (value) setInput((current) => current || value);
+  }, []);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -229,7 +274,7 @@ export default function AzureScanPage() {
       return;
     }
     generation.current++;
-    setScanId(null);
+    setInvestigationTarget(null);
     setScan(null);
     setSubmitError(null);
     setBusy(true);
@@ -261,9 +306,10 @@ export default function AzureScanPage() {
       if (!response.ok) throw new Error("Scan submission failed.");
       const id = parseScanCreated(await response.json());
       submittedAt.current[id] = Date.now();
-      setScanId(id);
+      setInvestigationTarget({ id, rawInput: normalized });
       setHistoryKey((value) => value + 1);
       setLoginRequired(false);
+      try { window.sessionStorage.removeItem(PENDING_CHECK_KEY); } catch { /* storage blocked */ }
     } catch {
       setSubmitError("Scan submission is temporarily unavailable. Try again.");
     } finally {
@@ -272,39 +318,51 @@ export default function AzureScanPage() {
   }
 
   const presentation = scan ? scanPresentation(scan.scan, waitedSeconds) : null;
-  const isDangerous = scan?.scan.verdict === "dangerous" && scan.scan.status === "complete";
+  const kind = scan ? verdictKind(scan.scan.status, scan.scan.verdict) : null;
+  const tone = kind ? VERDICT_TONE[kind] : null;
   const recentScans = history?.scans ?? [];
-  const selectedHistory = recentScans.find((item) => item.id === scanId);
-  const filteredHistory = sortAzureHistory(filterAzureHistory(recentScans, historyQuery, historyFilter), historySort);
+  const investigatedUrl = scan?.scan.raw_input ?? investigationTarget?.rawInput ?? "";
+  const breakdown = scanId ? linkBreakdown(investigatedUrl) : null;
+  const rangeStart = historyRange === "any" ? 0 : Date.now() - RANGE_MS[historyRange];
+  const filteredHistory = sortAzureHistory(filterAzureHistory(recentScans, historyQuery, historyFilter)
+    .filter((item) => Date.parse(item.created_at) >= rangeStart), historySort);
   const attentionCount = recentScans.filter((item) => item.status === "complete" &&
     (item.verdict === "dangerous" || item.verdict === "suspicious")).length;
   const activeCount = recentScans.filter((item) =>
     item.status === "pending" || item.status === "processing").length;
+  const unconfirmedCount = recentScans.filter((item) => verdictKind(item.status, item.verdict) === "unconfirmed").length;
+  const queued = scan?.scan.status === "pending";
+
+  const navItems = [
+    { href: "#overview", label: "Overview", Icon: LayoutDashboard, current: true },
+    { href: "#analyze", label: "Analyze URL", Icon: ScanSearch, current: false },
+    { href: "#investigation", label: "Investigation", Icon: FileSearch, current: false },
+    { href: "#history", label: "Scan history", Icon: History, current: false },
+  ] as const;
+  const card = "rounded-2xl border border-az-ln bg-az-bg2";
+  const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-az-ac";
+  const notice = "rounded-xl border border-az-ln bg-az-ct-bg p-3 text-sm text-az-tx";
 
   return (
     <div className={isDark ? "dark" : ""}>
-      <a href="#security-main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-blue-600 focus:px-4 focus:py-2 focus:text-white">
+      <a href="#security-main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-az-ac focus:px-4 focus:py-2 focus:text-az-on-ac">
         Skip to main content
       </a>
-      <div className="min-h-screen bg-[#f3f6fa] text-slate-900 transition-colors dark:bg-[#0b1220] dark:text-slate-100">
-        <header className="border-b border-slate-200 bg-white dark:border-slate-700 dark:bg-[#111d30]">
+      <div className="min-h-screen bg-az-bg font-sans text-az-tx">
+        <header className="az-gold-rule border-b border-az-ln bg-az-bg2">
           <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-600 text-white" aria-hidden="true"><ShieldCheck size={23} /></span>
-              <div>
-                <p className="text-base font-bold tracking-tight">CheckBeforeClick</p>
-                <p className="text-xs text-slate-600 dark:text-slate-400">Security Center · Azure edition</p>
-              </div>
-            </div>
+            <a href="/azure/welcome" aria-label="CheckBeforeClick home" className={`rounded-lg ${focus}`}>
+              <BrandLockup caption="Security Center" />
+            </a>
             <div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-start">
-              <div role="group" aria-label="Appearance" className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-600 dark:bg-[#19283c]">
+              <div role="group" aria-label="Appearance" className="flex items-center rounded-lg border border-az-ln bg-az-sf p-0.5">
                 {([
                   { value: "light", label: "Light", Icon: Sun },
                   { value: "dark", label: "Dark", Icon: Moon },
                   { value: "system", label: "System", Icon: Monitor },
                 ] as const).map(({ value, label, Icon }) => (
                   <button key={value} type="button" onClick={() => chooseTheme(value)} aria-pressed={theme === value}
-                    className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${theme === value ? "bg-white text-blue-700 shadow-sm dark:bg-[#334b6c] dark:text-white" : "text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"}`}>
+                    className={`flex min-h-8 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors ${focus} ${theme === value ? "bg-az-ac-soft text-az-ac-tx" : "text-az-mu hover:text-az-tx"}`}>
                     <Icon size={14} aria-hidden="true" />{label}
                   </button>
                 ))}
@@ -314,11 +372,11 @@ export default function AzureScanPage() {
               )}
               {authState === "checking" && (
               <noscript>
-                <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold">Sign in</a>
+                <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md border border-az-ln-strong px-3 py-2 text-xs font-semibold">Sign in</a>
               </noscript>
               )}
               {authState !== "signed_in" && authState !== "checking" && (
-              <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:hover:bg-slate-700">
+              <a href="/auth/azure/start" className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-az-ln-strong px-3 text-xs font-semibold hover:bg-az-rs ${focus}`}>
                 <LogIn size={15} aria-hidden="true" /> Sign in
               </a>
               )}
@@ -327,213 +385,290 @@ export default function AzureScanPage() {
           </div>
         </header>
         <div className="mx-auto flex max-w-[1600px]">
-          <aside className="hidden min-h-[calc(100vh-66px)] w-60 shrink-0 border-r border-slate-200 bg-white px-3 py-6 lg:block dark:border-slate-700 dark:bg-[#111d30]">
-            <p className="px-3 pb-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-400">Workspace</p>
+          <aside className={`hidden min-h-[calc(100vh-66px)] shrink-0 flex-col border-r border-az-ln bg-az-bg2 px-3 py-6 transition-[width] lg:flex ${navCollapsed ? "w-[76px]" : "w-60"}`}>
             <nav aria-label="Security Center" className="space-y-1 text-sm">
-              <a href="#overview" aria-current="page" className="flex items-center gap-3 rounded-lg bg-blue-50 px-3 py-2.5 font-semibold text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-500 dark:bg-[#183d65] dark:text-blue-200"><LayoutDashboard size={18} aria-hidden="true" /> Overview</a>
-              <a href="#analyze" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-200 dark:hover:bg-[#233650]"><ScanSearch size={18} aria-hidden="true" /> Analyze URL</a>
-              <a href="#investigation" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-200 dark:hover:bg-[#233650]"><FileSearch size={18} aria-hidden="true" /> Investigation</a>
-              <a href="#history" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-200 dark:hover:bg-[#233650]"><History size={18} aria-hidden="true" /> Scan history</a>
+              {navItems.map(({ href, label, Icon, current }) => (
+                <a key={href} href={href} aria-current={current ? "page" : undefined} title={navCollapsed ? label : undefined}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2.5 ${focus} ${current ? "bg-az-ac-soft font-semibold text-az-tx" : "text-az-mu hover:bg-az-rs hover:text-az-tx"}`}>
+                  <Icon size={18} aria-hidden="true" className={current ? "text-az-ac-tx" : "text-az-br/70"} />
+                  <span className={navCollapsed ? "sr-only" : ""}>{label}</span>
+                </a>
+              ))}
             </nav>
-            <div className="mt-10 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-relaxed text-slate-700 dark:border-[#274668] dark:bg-[#152c45] dark:text-slate-300">
-              <ShieldCheck size={18} className="mb-2 text-blue-600 dark:text-blue-300" aria-hidden="true" />
-              <strong className="block text-slate-900 dark:text-white">Check before you click</strong>
-              A reputation result is one signal, never a guarantee that a link is safe.
-            </div>
+            {!navCollapsed && (
+              <p className="mt-10 rounded-xl border border-az-ln p-3 text-xs leading-relaxed text-az-mu">
+                <strong className="mb-1 block font-semibold text-az-tx">Check before you click</strong>
+                A reputation result is one signal, never a guarantee that a link is safe.
+              </p>
+            )}
+            <button type="button" onClick={() => setNavCollapsed((value) => !value)} aria-expanded={!navCollapsed}
+              aria-label={navCollapsed ? "Expand navigation" : "Collapse navigation"}
+              className={`mt-auto flex min-h-10 items-center gap-2 rounded-lg px-3 text-xs font-medium text-az-mu hover:bg-az-rs hover:text-az-tx ${focus}`}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={navCollapsed ? "rotate-180" : ""}><path d="m15 18-6-6 6-6" /></svg>
+              {!navCollapsed && "Collapse"}
+            </button>
           </aside>
-          <main id="security-main" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <main id="security-main" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
             <nav aria-label="Mobile navigation" className="mb-5 flex flex-wrap gap-2 text-xs lg:hidden">
-              <a href="#overview" className="rounded-md bg-blue-100 px-3 py-2 font-semibold text-blue-800 dark:bg-[#183d65] dark:text-blue-100">Overview</a>
-              <a href="#analyze" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">Analyze</a>
-              <a href="#investigation" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">Investigation</a>
-              <a href="#history" className="rounded-md border border-slate-300 px-3 py-2 dark:border-slate-600">History</a>
+              <a href="#overview" className={`rounded-lg bg-az-ac-soft px-3 py-2 font-semibold ${focus}`}>Overview</a>
+              <a href="#analyze" className={`rounded-lg border border-az-ln px-3 py-2 text-az-mu ${focus}`}>Analyze</a>
+              <a href="#investigation" className={`rounded-lg border border-az-ln px-3 py-2 text-az-mu ${focus}`}>Investigation</a>
+              <a href="#history" className={`rounded-lg border border-az-ln px-3 py-2 text-az-mu ${focus}`}>History</a>
             </nav>
             {authState === "signed_out" && (
-              <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950 dark:border-blue-800 dark:bg-[#12294a] dark:text-blue-50">
+              <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-az-ln bg-az-ac-soft p-4 text-sm">
                 <p>{sessionEnded ? "Your session ended. Sign in again to continue." : "Sign in or create an account to analyze URLs and see your scan history."}</p>
-                <a href="/auth/azure/start" className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500">
+                <a href="/auth/azure/start" className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-az-ac px-4 text-xs font-semibold text-az-on-ac hover:bg-az-ac-hover ${focus}`}>
                   <LogIn size={15} aria-hidden="true" /> Sign in or create account
                 </a>
               </div>
             )}
             {authState === "unknown" && (
-              <div role="status" className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">
+              <div role="status" className={`mb-6 ${notice}`}>
                 We could not check your sign-in status. Some actions may fail until the connection recovers.
               </div>
             )}
             <div id="overview" className="mb-6">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-blue-700 dark:text-blue-300">Security overview</p>
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Link intelligence</h1>
-              <p className="mt-2 max-w-2xl text-sm text-slate-600 dark:text-slate-300">Analyze a suspicious URL and inspect evidence before deciding what to do next.</p>
-            </div>
-            <div className="mb-6 grid gap-3 sm:grid-cols-3" aria-label="Current investigation metrics">
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400"><Activity size={15} aria-hidden="true" /> Current scan</p>
-                <p className="mt-3 text-lg font-bold capitalize">{scan?.scan.status ?? (scanId ? "Loading" : "Not started")}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400"><ShieldCheck size={15} aria-hidden="true" /> Current verdict</p>
-                <p className="mt-3 text-lg font-bold">{presentation?.label ?? "Awaiting analysis"}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-                <p className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400"><FileSearch size={15} aria-hidden="true" /> Evidence items</p>
-                <p className="mt-3 text-lg font-bold">{scan ? scan.evidence.length : "—"}</p>
-              </div>
-            </div>
-            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(340px,0.8fr)]">
-              <section id="analyze" aria-labelledby="analyze-heading" className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-                <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-700">
-                  <h2 id="analyze-heading" className="flex items-center gap-2 text-base font-bold"><ScanSearch size={19} className="text-blue-600 dark:text-blue-300" aria-hidden="true" /> Analyze a URL</h2>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">The scanner checks reputation without opening the submitted website.</p>
-                </div>
-                <form onSubmit={submit} aria-busy={busy} className="space-y-4 p-5">
-                  <label htmlFor="scan-url" className="block text-sm font-semibold">URL to investigate</label>
-                  <input id="scan-url" type="url" inputMode="url" autoComplete="url" value={input}
-                    onChange={(event) => setInput(event.target.value)}
-                    placeholder="https://example.com/path" maxLength={2048} required
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-600 dark:bg-[#0d192b] dark:text-white dark:placeholder:text-slate-500" />
-                  <button type="submit" disabled={busy || authState === "signed_out"} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-60">
-                    <ScanSearch size={17} aria-hidden="true" /> {busy ? "Submitting…" : "Analyze URL"}
-                  </button>
-                  {submitError && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">
-                    {submitError} {loginRequired && <a className="font-semibold underline" href="/auth/azure/start">Sign in with Microsoft</a>}
-                  </div>}
-                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">Do not open a suspicious link to test it. An unknown verdict is not a safety clearance.</p>
-                </form>
-              </section>
-              <section id="investigation" aria-labelledby="investigation-heading" aria-live="polite" className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-                <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
-                  <h2 id="investigation-heading" className="flex items-center gap-2 text-base font-bold"><FileSearch size={19} className="text-blue-600 dark:text-blue-300" aria-hidden="true" /> Investigation</h2>
-                  {scanId && <button type="button" onClick={() => { setError(null); setRefreshKey((value) => value + 1); }}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300 dark:hover:bg-[#203752]">
-                    <RefreshCw size={14} aria-hidden="true" /> Check again
-                  </button>}
-                </div>
-                <div className="p-5">
-                  {error && <div role="alert" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">
-                    {error} {loginRequired && <a className="font-semibold underline" href="/auth/azure/start">Sign in with Microsoft</a>}
-                  </div>}
-                  {!scanId ? (
-                    <div className="flex min-h-44 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center dark:border-slate-600 dark:bg-[#0d192b]">
-                      <ScanSearch size={30} className="text-slate-400" aria-hidden="true" />
-                      <p className="text-sm font-semibold">Ready for your first investigation</p>
-                      <p className="max-w-xs text-xs text-slate-600 dark:text-slate-400">Submit a URL to see its status, risk explanation and available evidence here.</p>
-                    </div>
-                  ) : (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">Submitted URL</p>
-                      <p className="mt-1 break-all text-sm font-medium">{scan?.scan.raw_input ?? selectedHistory?.raw_input ?? input}</p>
-                      {presentation ? (
-                        <div className={`mt-4 rounded-lg border p-4 ${isDangerous ? "border-rose-300 bg-rose-50 dark:border-rose-700 dark:bg-[#3d202c]" : "border-blue-200 bg-blue-50 dark:border-[#35587c] dark:bg-[#152c45]"}`}>
-                          <p className={`text-lg font-bold ${isDangerous ? "text-rose-800 dark:text-rose-200" : "text-slate-900 dark:text-white"}`}>{presentation.label}</p>
-                          <p className="mt-2 text-sm leading-relaxed text-slate-700 dark:text-slate-200">{presentation.description}</p>
-                        </div>
-                      ) : <div role="status" className="mt-4 space-y-3"><span className="sr-only">Loading scan status…</span><div aria-hidden="true" className="cbc-skeleton h-16 w-full" /><div aria-hidden="true" className="cbc-skeleton h-4 w-2/3" /></div>}
-                      {scan?.scan.status === "complete" && scan.scan.ai_explanation && (
-                        <div className="mt-4 rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-700">
-                          <h3 className="font-semibold">Analysis explanation</h3>
-                          <p className="mt-2 whitespace-pre-wrap break-words text-slate-700 dark:text-slate-200">{scan.scan.ai_explanation}</p>
-                        </div>
-                      )}
-                      {scan?.scan.status === "complete" && scan.scan.recommended_action && (
-                        <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm dark:border-[#35587c] dark:bg-[#152c45]">
-                          <h3 className="font-semibold">Recommended action</h3>
-                          <p className="mt-2 whitespace-pre-wrap break-words">{scan.scan.recommended_action}</p>
-                        </div>
-                      )}
-                      {scan && scan.evidence.length > 0 && (
-                        <div className="mt-5 space-y-3">
-                          <h3 className="text-sm font-bold">Evidence ({scan.evidence.length})</h3>
-                          {scan.evidence.map((item, index) => (
-                            <div key={index} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
-                              <p className="font-semibold">{item.title}</p>
-                              <p className="mt-1 whitespace-pre-wrap break-words text-slate-600 dark:text-slate-300">{item.detail ?? "No additional details."}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <p className="mt-5 break-all text-[11px] text-slate-600 dark:text-slate-400">Scan ID: {scanId}</p>
-                    </div>
-                  )}
-                </div>
-              </section>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-br">Link intelligence</p>
+              <h1 className="mt-1.5 font-display text-3xl font-semibold tracking-[-0.01em] sm:text-4xl">Check a link</h1>
             </div>
 
-            <section id="history" aria-labelledby="history-heading" className="mt-6 rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#142238]">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
+            <section id="analyze" aria-labelledby="analyze-heading" className="mb-6">
+              <h2 id="analyze-heading" className="sr-only">Analyze a URL</h2>
+              <form onSubmit={submit} aria-busy={busy} className="flex flex-col gap-2.5">
+                <label htmlFor="scan-url" className="text-sm font-semibold">URL to investigate</label>
+                <div className="az-shadow flex flex-wrap items-center gap-2 rounded-2xl border border-az-ln-strong bg-az-sf p-2">
+                  <ScanSearch size={20} aria-hidden="true" className="ml-2 shrink-0 text-az-br" />
+                  <input id="scan-url" type="url" inputMode="url" autoComplete="url" value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    placeholder="Paste a link, for example https://…" maxLength={2048} required
+                    className={`min-h-12 min-w-0 flex-[1_1_14rem] rounded-xl bg-transparent px-2 font-mono text-[15px] text-az-tx placeholder:text-az-mu ${focus}`} />
+                  <button type="submit" disabled={busy || authState === "signed_out"} className={`inline-flex min-h-12 flex-none items-center gap-2 rounded-xl bg-az-ac px-6 text-sm font-semibold text-az-on-ac hover:bg-az-ac-hover disabled:cursor-not-allowed disabled:bg-az-rs disabled:text-az-mu ${focus}`}>
+                    {busy ? "Submitting…" : "Analyze URL"}
+                  </button>
+                </div>
+                {submitError && <div role="alert" className={notice}>
+                  {submitError} {loginRequired && <a className="font-semibold underline" href="/auth/azure/start">Sign in with Microsoft</a>}
+                </div>}
+                <p className="text-xs leading-relaxed text-az-mu">We read the link text and check its reputation. The site is never opened. Don&rsquo;t open a suspicious link to test it, and an unknown verdict is not a safety clearance.</p>
+              </form>
+            </section>
+
+            <div className="mb-2 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Recent history summary">
+              {[
+                { label: "Recent scans", value: recentScans.length, cls: "" },
+                { label: "Needs attention", value: attentionCount, cls: attentionCount ? "text-az-dg" : "" },
+                { label: "In progress", value: activeCount, cls: activeCount ? "text-az-cy" : "" },
+                { label: "Not confirmed", value: unconfirmedCount, cls: "" },
+              ].map((metric) => (
+                <div key={metric.label} className={`${card} p-4`}>
+                  <p className="text-xs text-az-mu">{metric.label}</p>
+                  <p className={`mt-1.5 text-2xl font-semibold tracking-tight ${metric.cls}`}>{history ? metric.value : "—"}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mb-6 text-xs text-az-mu">Counts cover at most your 50 most recent scans, not your entire organization history.</p>
+
+            <section id="investigation" aria-labelledby="investigation-heading" aria-live="polite" className={`${card} overflow-hidden`}>
+              <div className="flex items-center justify-between gap-3 border-b border-az-ln px-5 py-4">
+                <h2 id="investigation-heading" className="flex items-center gap-2 text-base font-semibold"><FileSearch size={18} className="text-az-ac-tx" aria-hidden="true" /> Investigation</h2>
+                {scanId && <button type="button" onClick={() => { setRefreshKey((value) => value + 1); }}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-az-ln px-3 text-xs font-semibold hover:bg-az-rs ${focus}`}>
+                  <RefreshCw size={14} aria-hidden="true" /> Check again
+                </button>}
+              </div>
+              {error && <div role="alert" className={`m-5 ${notice}`}>
+                {error} {loginRequired && <a className="font-semibold underline" href="/auth/azure/start">Sign in with Microsoft</a>}
+              </div>}
+              {scanId && (
+                <div className="border-b border-az-ln px-5 py-3 sm:px-7">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-mu">Submitted URL</p>
+                  <p data-investigation-target="" className="mt-1 break-all font-mono text-[13px] text-az-tx">{investigatedUrl}</p>
+                  {scan && error && <p className="mt-2 text-sm font-medium text-az-ct">Last retrieved result — it may be out of date. Check again to confirm the current status.</p>}
+                </div>
+              )}
+              {!scanId ? (
+                <div className="m-5 flex min-h-44 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-az-ln-strong p-6 text-center">
+                  <ScanSearch size={30} className="text-az-mu" aria-hidden="true" />
+                  <p className="text-sm font-semibold">Ready for your first investigation</p>
+                  <p className="max-w-xs text-xs text-az-mu">Submit a URL to see its status, risk explanation and available evidence here.</p>
+                </div>
+              ) : (!presentation || !kind || !tone) && error ? (
+                <p role="status" className="p-5 text-sm">Current scan status unavailable. No safety assessment is available here. Check again to retry.</p>
+              ) : !presentation || !kind || !tone ? (
+                <div role="status" className="space-y-3 p-5"><span className="sr-only">Loading scan status…</span><div aria-hidden="true" className="cbc-skeleton h-20 w-full" /><div aria-hidden="true" className="cbc-skeleton h-4 w-2/3" /></div>
+              ) : kind === "checking" ? (
                 <div>
-                  <h2 id="history-heading" className="flex items-center gap-2 text-base font-bold"><History size={19} className="text-blue-600 dark:text-blue-300" aria-hidden="true" /> Recent scan history</h2>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Most recent 50 URL scans in your workspace. Counts are not all-time totals.</p>
+                  <div className="h-[3px] overflow-hidden bg-az-rs" aria-hidden="true"><div className="az-sweep h-full w-[30%] bg-az-cy" /></div>
+                  <div className="flex flex-col gap-5 p-5 sm:p-6">
+                    <div className="flex flex-wrap items-baseline justify-between gap-3">
+                      <p className={`text-2xl font-semibold ${tone.text}`}>{presentation.label}</p>
+                      <p className="font-mono text-sm text-az-mu"><span className="sr-only">Time waited: </span>{formatElapsed(waitedSeconds)} elapsed</p>
+                    </div>
+                    <ol className="flex max-w-xl flex-col gap-3.5 text-sm" aria-label="Scan progress">
+                      {[
+                        { label: "Submitted", state: "done" },
+                        { label: "Queued", state: queued ? "current" : "done" },
+                        { label: "Checking reputation", state: queued ? "next" : "current" },
+                        { label: "Result", state: "next" },
+                      ].map((step) => (
+                        <li key={step.label} className={`flex items-center gap-3 ${step.state === "current" ? "font-semibold" : step.state === "next" ? "text-az-mu" : ""}`}>
+                          {step.state === "done" ? (
+                            <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-az-ac-soft text-az-ac-tx" aria-hidden="true">
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5 9-10" /></svg>
+                            </span>
+                          ) : step.state === "current" ? (
+                            <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-az-cy" aria-hidden="true"><span className="az-pulse h-2 w-2 rounded-full bg-az-cy" /></span>
+                          ) : <span className="h-[22px] w-[22px] rounded-full border border-dashed border-az-ln-strong" aria-hidden="true" />}
+                          {step.label}
+                          <span className="sr-only">{step.state === "done" ? " (done)" : step.state === "current" ? " (in progress)" : " (not started)"}</span>
+                        </li>
+                      ))}
+                    </ol>
+                    <p className="rounded-xl bg-az-rs px-4 py-3 text-sm leading-relaxed">{presentation.description}</p>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div className={`flex flex-wrap items-center gap-4 px-5 py-6 sm:px-7 ${tone.soft}`}>
+                    <span className={tone.text}><VerdictIcon kind={kind} size={52} strokeWidth={1.8} /></span>
+                    <div className="min-w-0 flex-[1_1_16rem]">
+                      <p className={`text-[1.75rem] font-bold leading-tight tracking-tight sm:text-4xl ${tone.text}`}>{presentation.label}</p>
+                      <p className="mt-1.5 text-[15px] leading-relaxed">{presentation.description}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-x-6 gap-y-1 border-b border-az-ln px-5 py-3 text-xs text-az-mu sm:px-7">
+                    <span className="capitalize">{scan!.scan.status}</span>
+                    <span>{scan!.evidence.length} evidence {scan!.evidence.length === 1 ? "item" : "items"}</span>
+                  </div>
+                  <div className="grid xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+                    <div className="flex flex-col gap-6 border-az-ln p-5 sm:p-7 xl:border-r">
+                      {scan!.scan.status === "complete" && scan!.scan.ai_explanation && (
+                        <div>
+                          <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-mu">Analysis explanation</h3>
+                          <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{scan!.scan.ai_explanation}</p>
+                        </div>
+                      )}
+                      {scan!.scan.status === "complete" && scan!.scan.recommended_action && (
+                        <div>
+                          <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-mu">Recommended action</h3>
+                          <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{scan!.scan.recommended_action}</p>
+                        </div>
+                      )}
+                      <div>
+                        <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-mu">Evidence ({scan!.evidence.length})</h3>
+                        {scan!.evidence.length === 0 ? (
+                          <p className="mt-2 text-sm text-az-mu">No evidence items were returned for this scan. That is not proof the link is safe.</p>
+                        ) : (
+                          <ul className="mt-3 flex flex-col gap-2">
+                            {scan!.evidence.map((item, index) => (
+                              <li key={index} className="rounded-xl bg-az-rs p-3.5 text-sm">
+                                <p className="font-semibold">{item.title}</p>
+                                <p className="mt-1 whitespace-pre-wrap break-words text-az-mu">{item.detail ?? "No additional details."}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-4 border-t border-az-ln p-5 sm:p-7 xl:border-t-0">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-az-mu">Link breakdown</h3>
+                      {breakdown ? (
+                        <>
+                          <dl className="text-sm">
+                            <div className="flex flex-col gap-1 border-b border-az-ln py-3"><dt className="text-az-mu">Host name</dt><dd className="break-all font-mono font-medium">{breakdown.host}</dd></div>
+                            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-b border-az-ln py-3"><dt className="text-az-mu">Connection</dt><dd className="font-mono">{breakdown.scheme}</dd></div>
+                            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-3"><dt className="text-az-mu">Path</dt><dd className="break-all font-mono">{breakdown.path}</dd></div>
+                            {breakdown.queryKeys.length > 0 && <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-t border-az-ln py-3"><dt className="text-az-mu">Query names</dt><dd className="break-all font-mono">{breakdown.queryKeys.join(", ")}</dd></div>}
+                          </dl>
+                          {breakdown.international && <p className="rounded-xl bg-az-ct-bg px-4 py-3 text-sm leading-relaxed">The host contains an international name (shown as xn--…). Such names can imitate familiar letters.</p>}
+                          <p className="text-xs leading-relaxed text-az-mu">Read from the link text in your browser; the site was not opened. A familiar name inside a host name does not show who runs the site. &ldquo;https&rdquo; means the connection is encrypted, not that the site is trustworthy.</p>
+                        </>
+                      ) : <p className="text-sm text-az-mu">This link&rsquo;s text could not be broken down.</p>}
+                      <p className="mt-auto rounded-xl border border-az-ln px-4 py-3 text-xs leading-relaxed text-az-mu">A reputation result is one signal. No match is not proof that a link is safe, and new scam sites may not be listed yet.</p>
+                    </div>
+                  </div>
+                  <p className="break-all border-t border-az-ln px-5 py-3 font-mono text-[11px] text-az-mu sm:px-7">Scan ID: {scanId}</p>
+                </div>
+              )}
+            </section>
+
+            <section id="history" aria-labelledby="history-heading" className={`mt-6 ${card} overflow-hidden`}>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-az-ln px-5 py-4">
+                <div>
+                  <h2 id="history-heading" className="flex items-center gap-2 text-base font-semibold"><History size={18} className="text-az-ac-tx" aria-hidden="true" /> Recent scan history</h2>
+                  <p className="mt-1 text-xs text-az-mu">Most recent 50 URL scans in your workspace. Counts are not all-time totals.</p>
                 </div>
                 <button type="button" onClick={() => setHistoryKey((value) => value + 1)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:hover:bg-slate-700">
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-az-ln px-3 text-xs font-semibold hover:bg-az-rs ${focus}`}>
                   <RefreshCw size={14} aria-hidden="true" /> Refresh
                 </button>
               </div>
-              <div className="grid gap-3 px-5 py-4 sm:grid-cols-3" aria-label="Recent history summary">
-                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-600 dark:text-slate-400">Recent scans</p><p className="mt-1 text-xl font-bold">{history ? recentScans.length : "—"}</p></div>
-                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-600 dark:text-slate-400">Needs attention</p><p className="mt-1 text-xl font-bold">{history ? attentionCount : "—"}</p></div>
-                <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#0d192b]"><p className="text-xs text-slate-600 dark:text-slate-400">In progress</p><p className="mt-1 text-xl font-bold">{history ? activeCount : "—"}</p></div>
-              </div>
-              <div className="flex flex-wrap items-end gap-3 px-5 pb-4">
-                <div className="min-w-[180px] flex-1">
-                  <label htmlFor="history-search" className="mb-1 block text-xs font-semibold">Search recent scans</label>
-                  <div className="relative">
-                    <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 text-slate-600" />
-                    <input id="history-search" type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)}
-                      placeholder="URL or scan ID" className="w-full rounded-md border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:bg-[#0d192b]" />
+              <div className="flex flex-col gap-3 border-b border-az-ln px-5 py-4">
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="min-w-[180px] flex-1">
+                    <label htmlFor="history-search" className="mb-1 block text-xs font-semibold">Search recent scans</label>
+                    <div className="relative">
+                      <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 text-az-mu" />
+                      <input id="history-search" type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)}
+                        placeholder="URL or scan ID" className={`min-h-9 w-full rounded-lg border border-az-ln bg-az-sf py-2 pl-9 pr-3 text-sm placeholder:text-az-mu ${focus}`} />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="history-range" className="mb-1 block text-xs font-semibold">Date</label>
+                    <select id="history-range" value={historyRange} onChange={(event) => setHistoryRange(event.target.value as HistoryRange)}
+                      className={`min-h-9 rounded-lg border border-az-ln bg-az-sf px-3 py-2 text-sm ${focus}`}>
+                      <option value="any">Any time</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
+                    </select>
+                  </div>
+                  <div className="lg:hidden">
+                    <label htmlFor="history-sort" className="mb-1 block text-xs font-semibold">Sort by</label>
+                    <select id="history-sort" value={historySort} onChange={(event) => setHistorySort(event.target.value as "newest" | "oldest" | "severity")}
+                      className={`min-h-9 rounded-lg border border-az-ln bg-az-sf px-3 py-2 text-sm ${focus}`}>
+                      <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="severity">Severity</option>
+                    </select>
                   </div>
                 </div>
-                <div>
-                  <label htmlFor="history-filter" className="mb-1 block text-xs font-semibold">Status / risk</label>
-                  <select id="history-filter" value={historyFilter} onChange={(event) => setHistoryFilter(event.target.value as AzureHistoryFilter)}
-                    className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:bg-[#0d192b]">
-                    <option value="all">All recent</option><option value="attention">Needs attention</option>
-                    <option value="dangerous">Dangerous</option><option value="suspicious">Suspicious</option>
-                    <option value="active">In progress</option><option value="complete">Completed</option>
-                  </select>
-                </div>
-                <div className="lg:hidden">
-                  <label htmlFor="history-sort" className="mb-1 block text-xs font-semibold">Sort by</label>
-                  <select id="history-sort" value={historySort} onChange={(event) => setHistorySort(event.target.value as "newest" | "oldest" | "severity")}
-                    className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-600 dark:bg-[#0d192b]">
-                    <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="severity">Severity</option>
-                  </select>
+                <div role="group" aria-label="Status / risk" className="flex flex-wrap gap-1.5">
+                  {FILTER_CHIPS.map((chip) => (
+                    <button key={chip.value} type="button" aria-pressed={historyFilter === chip.value} onClick={() => setHistoryFilter(chip.value)}
+                      className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${focus} ${historyFilter === chip.value ? "border-az-ac-tx bg-az-ac-soft text-az-tx" : "border-az-ln text-az-mu hover:text-az-tx"}`}>
+                      {chip.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-              {historyError && <p role="alert" className="mx-5 mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-[#3d2b18] dark:text-amber-100">{historyError}</p>}
-              {historyBusy ? <div role="status" className="space-y-3 px-5 pb-5"><span className="sr-only">Loading recent scans…</span>{[0, 1, 2].map(i => <div key={i} aria-hidden="true" className="cbc-skeleton h-12 w-full" />)}</div>
-                : history && recentScans.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-300">No scans yet. Analyze your first URL above.</p>
-                : history && filteredHistory.length === 0 ? <p className="px-5 pb-5 text-sm text-slate-600 dark:text-slate-300">No recent scans match your filters.</p>
+              {historyError && <p role="alert" className={`mx-5 mt-4 ${notice}`}>{historyError}</p>}
+              {historyBusy ? <div role="status" className="space-y-3 p-5"><span className="sr-only">Loading recent scans…</span>{[0, 1, 2].map(i => <div key={i} aria-hidden="true" className="cbc-skeleton h-12 w-full" />)}</div>
+                : history && recentScans.length === 0 ? <p className="p-5 text-sm text-az-mu">No scans yet. Analyze your first URL above.</p>
+                : history && filteredHistory.length === 0 ? <p className="p-5 text-sm text-az-mu">No recent scans match your filters.</p>
                 : history && <div className="lg:overflow-x-auto">
                   <table className="block w-full text-left text-sm lg:table lg:min-w-[650px] lg:border-collapse">
-                    <thead className="hidden bg-slate-50 text-xs lg:table-header-group text-slate-600 dark:bg-[#0d192b] dark:text-slate-300">
-                      <tr><th scope="col" className="px-5 py-3 font-semibold">URL</th><th scope="col" className="px-3 py-3 font-semibold">Status</th>
+                    <thead className="hidden text-[11px] uppercase tracking-[0.08em] text-az-mu lg:table-header-group">
+                      <tr><th scope="col" className="px-5 py-3 font-semibold">URL</th>
                         <th scope="col" className="px-3 py-3 font-semibold">Risk</th>
                         <th scope="col" className="px-3 py-3 font-semibold">
                           <button type="button" onClick={() => setHistorySort((value) => value === "newest" ? "oldest" : value === "oldest" ? "severity" : "newest")}
                             aria-label={historySort === "newest" ? "Sort oldest first" : historySort === "oldest" ? "Sort by severity" : "Sort newest first"}
-                            className="rounded underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-blue-500">{historySort === "severity" ? "Severity ↓" : "Submitted " + (historySort === "newest" ? "↓" : "↑")}</button>
+                            className={`rounded uppercase underline-offset-2 hover:underline ${focus}`}>{historySort === "severity" ? "Severity ↓" : "Submitted " + (historySort === "newest" ? "↓" : "↑")}</button>
                         </th><th scope="col" className="px-5 py-3 font-semibold">Details</th></tr>
                     </thead>
                     <tbody className="block lg:table-row-group">
                       {filteredHistory.map((item) => (
-                        <tr key={item.id} className={"block border-t border-slate-200 px-4 py-3 lg:table-row lg:p-0 dark:border-slate-700 " + (scanId === item.id ? "bg-blue-50 dark:bg-[#183d65]" : "")}>
-                          <td className="block break-all px-0 py-1 font-medium lg:table-cell lg:max-w-[350px] lg:truncate lg:break-normal lg:px-5 lg:py-3 lg:font-normal" title={item.raw_input}>{item.raw_input}</td>
-                          <td className="block px-0 py-1 capitalize lg:table-cell lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Status</span>{item.status}</td>
-                          <td className="block px-0 py-1 lg:table-cell lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Risk</span><span className={item.verdict === "dangerous" && item.status === "complete" ? "font-semibold text-rose-700 dark:text-rose-300" : item.verdict === "suspicious" && item.status === "complete" ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>{historyRiskLabel(item)}</span></td>
-                          <td className="block px-0 py-1 text-xs lg:table-cell lg:whitespace-nowrap lg:px-3 lg:py-3"><span className="mr-2 text-xs font-semibold text-slate-600 lg:hidden dark:text-slate-300">Submitted</span>{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3"><button type="button" onClick={() => { submittedAt.current[item.id] ??= Date.parse(item.created_at); setScanId(item.id); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
+                        <tr key={item.id} className={"block border-t border-az-ln px-5 py-3 lg:table-row lg:p-0 " + (scanId === item.id ? "bg-az-ac-soft" : "")}>
+                          <td className="block break-all px-0 py-1 font-mono text-[13px] lg:table-cell lg:max-w-[420px] lg:truncate lg:break-normal lg:px-5 lg:py-3.5" title={item.raw_input}><LinkText raw={item.raw_input} breakdown={linkBreakdown(item.raw_input)} /></td>
+                          <td className="block px-0 py-1 lg:table-cell lg:px-3 lg:py-3.5"><span className="sr-only">Risk: </span><VerdictChip kind={verdictKind(item.status, item.verdict)} label={historyRiskLabel(item)} /></td>
+                          <td className="block px-0 py-1 text-xs text-az-mu lg:table-cell lg:whitespace-nowrap lg:px-3 lg:py-3.5"><span className="sr-only">Submitted: </span>{new Date(item.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                          <td className="block px-0 py-1 lg:table-cell lg:px-5 lg:py-3.5"><button type="button" onClick={() => { submittedAt.current[item.id] ??= Date.parse(item.created_at); setInvestigationTarget({ id: item.id, rawInput: item.raw_input }); setScan(null); setError(null); setRefreshKey((value) => value + 1); document.getElementById("investigation")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
                             aria-label={"Inspect scan " + item.id}
-                            className="rounded-md px-2 py-1 font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-blue-300 dark:hover:bg-[#203752]">Inspect</button></td>
+                            className={`-mx-2 min-h-9 rounded-lg px-2 font-semibold text-az-ac-tx hover:bg-az-ac-soft ${focus}`}>Inspect</button></td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>}
-              {history?.has_more && <p className="border-t border-slate-200 px-5 py-3 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-400">Showing the latest 50 scans. Older scans are not included in this view.</p>}
+              {history?.has_more && <p className="border-t border-az-ln px-5 py-3 text-xs text-az-mu">Showing the latest 50 scans. Older scans are not included in this view.</p>}
             </section>
-            <p className="mt-6 text-xs text-slate-600 dark:text-slate-400">Current investigation metrics describe only the selected scan. Recent history and its counts cover at most 50 URL scans, not your entire organization history.</p>
           </main>
         </div>
         <AzureFooter />

@@ -5,6 +5,32 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  /* Gate 020P: Azure surface tokens (Midnight & Sand). */
+  --color-az-bg: var(--az-bg);
+  --color-az-bg2: var(--az-bg2);
+  --color-az-sf: var(--az-sf);
+  --color-az-rs: var(--az-rs);
+  --color-az-ln: var(--az-ln);
+  --color-az-ln-strong: var(--az-ln-strong);
+  --color-az-tx: var(--az-tx);
+  --color-az-mu: var(--az-mu);
+  --color-az-ac: var(--az-ac);
+  --color-az-ac-hover: var(--az-ac-hover);
+  --color-az-ac-tx: var(--az-ac-tx);
+  --color-az-ac-soft: var(--az-ac-soft);
+  --color-az-cy: var(--az-cy);
+  --color-az-cy-bg: var(--az-cy-bg);
+  --color-az-dg: var(--az-dg);
+  --color-az-dg-bg: var(--az-dg-bg);
+  --color-az-ct: var(--az-ct);
+  --color-az-ct-bg: var(--az-ct-bg);
+  --color-az-nt: var(--az-nt);
+  --color-az-nt-bg: var(--az-nt-bg);
+  --color-az-br: var(--az-br);
+  --color-az-glow: var(--az-glow);
+  --color-az-on-ac: var(--az-on-ac);
+  /* System serif for display headlines only: no font file, no network fetch. */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-cbc-ink: var(--cbc-ink);
@@ -177,3 +203,48 @@ body:has(.azure-footer) > footer:not(.azure-footer) { display: none; }
 }
 @keyframes cbc-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .cbc-skeleton { animation: none; } }
+
+/* Gate 020P: Azure surface design tokens ("Midnight & Sand", docs/design/azure-product-design-spec.md section 3).
+   Light values are the default; the .dark wrapper set by useAzureTheme swaps them. Sand-gold (--az-br) is for the
+   brand mark, labels and hero light only, never for a verdict or an action. */
+/* Gate 020P premium pass (founder, 2026-12-19: "premium, confident, a bit luxurious"): ivory and midnight in light,
+   midnight and champagne gold in dark. The action colour is midnight navy in light and gold in dark; verdict colours
+   (cyan, rose, amber, slate) are unchanged and stay distinct from the action colour. */
+:root {
+  --az-bg: #f6f3ec; --az-bg2: #fbf9f4; --az-sf: #fffdf8; --az-rs: #efe9dd;
+  --az-ln: rgb(138 106 44 / 0.18); --az-ln-strong: rgb(138 106 44 / 0.34);
+  --az-tx: #101624; --az-mu: #535a67;
+  --az-ac: #121c33; --az-ac-hover: #22304f; --az-ac-tx: #7a5a1e; --az-ac-soft: rgb(138 106 44 / 0.10);
+  --az-on-ac: #f7efdc;
+  --az-cy: #0e7490; --az-cy-bg: rgb(14 116 144 / 0.09);
+  --az-dg: #be123c; --az-dg-bg: rgb(190 18 60 / 0.08);
+  --az-ct: #a16207; --az-ct-bg: rgb(161 98 7 / 0.09);
+  --az-nt: #475569; --az-nt-bg: rgb(71 85 105 / 0.09);
+  --az-br: #8a6a2c; --az-glow: rgb(176 141 74 / 0.24);
+  --az-shadow: 0 30px 70px -40px rgb(16 22 36 / 0.28);
+}
+.dark {
+  --az-bg: #05080f; --az-bg2: #090e1a; --az-sf: #0d1424; --az-rs: #141c30;
+  --az-ln: rgb(216 188 130 / 0.18); --az-ln-strong: rgb(216 188 130 / 0.36);
+  --az-tx: #f2ede3; --az-mu: #a9adb7;
+  --az-ac: #d4b475; --az-ac-hover: #e3c78e; --az-ac-tx: #dcc08a; --az-ac-soft: rgb(212 180 117 / 0.12);
+  --az-on-ac: #0b1120;
+  --az-cy: #3dd8f0; --az-cy-bg: rgb(61 216 240 / 0.12);
+  --az-dg: #ff7a90; --az-dg-bg: rgb(244 63 94 / 0.14);
+  --az-ct: #fbbf24; --az-ct-bg: rgb(251 191 36 / 0.13);
+  --az-nt: #b4c0d4; --az-nt-bg: rgb(180 192 212 / 0.12);
+  --az-br: #d8bc82; --az-glow: rgb(216 188 130 / 0.22);
+  --az-shadow: 0 30px 70px -30px rgb(0 0 0 / 0.75);
+}
+.az-shadow { box-shadow: var(--az-shadow), inset 0 1px 0 rgb(216 188 130 / 0.45); }
+.az-hero-light { background: radial-gradient(55% 65% at 78% 22%, var(--az-glow), transparent 70%), radial-gradient(40% 50% at 8% 90%, var(--az-glow), transparent 70%); }
+/* Indeterminate progress for the waiting state; the global reduced-motion rule above stops it. */
+.az-sweep { animation: az-sweep 1.6s ease-in-out infinite; }
+@keyframes az-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.az-pulse { animation: az-pulse 1.4s ease-in-out infinite; }
+@keyframes az-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .az-sweep, .az-pulse { animation: none; } }
+/* A single gold hairline under the page header. Decorative only. */
+.az-gold-rule { position: relative; }
+.az-gold-rule::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--az-br) 30%, var(--az-br) 70%, transparent); opacity: 0.9; pointer-events: none; }

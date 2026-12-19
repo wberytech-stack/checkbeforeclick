@@ -43,6 +43,19 @@ check("reject malformed evidence", () => assert.throws(() => parseScanRead({ ...
 check("unknown verdict never says safe", () => assert.match(scanPresentation(payload.scan as ReturnType<typeof parseScanRead>["scan"]).label, /not confirmed/i));
 check("failed scan never says safe", () => assert.match(scanPresentation({ ...payload.scan, status: "failed" } as ReturnType<typeof parseScanRead>["scan"]).description, /not assume/i));
 check("dangerous result explicitly warns", () => assert.match(scanPresentation({ ...payload.scan, verdict: "dangerous" } as ReturnType<typeof parseScanRead>["scan"]).label, /do not open/i));
+for (const status of ["pending", "processing", "failed"] as const) {
+  for (const verdict of ["dangerous", "suspicious"] as const) {
+    check(`${status} cannot display an actual ${verdict} warning`, () => {
+      const result = scanPresentation({ ...payload.scan, status, verdict } as ReturnType<typeof parseScanRead>["scan"]);
+      assert.doesNotMatch(result.label, /dangerous|use caution|elevated risk/i);
+      assert.doesNotMatch(result.description, /signals (were detected|suggest)/i);
+    });
+  }
+}
+check("a completed suspicious scan can display its actual warning", () => {
+  const result = scanPresentation({ ...payload.scan, status: "complete", verdict: "suspicious" } as ReturnType<typeof parseScanRead>["scan"]);
+  assert.equal(result.label, "Use caution");
+});
 check("dangerous verdict does not invent a threat-intelligence source", () => {
   const description = scanPresentation({ ...payload.scan, verdict: "dangerous" } as ReturnType<typeof parseScanRead>["scan"]).description;
   assert.match(description, /high-risk signals/i);

@@ -566,6 +566,12 @@ unmerged_gate_branches:
     verified_at: 2026-12-17
 
 gates:
+  "021D":
+    status: locally_validated_not_deployed
+    branch: feat/gate-021d-example-truthfulness
+    note: "Founder requested unmistakable example-only copy and real-scan warnings only; follow-up to PR93 at edbc30c. Not deployed."
+    evidence: [{type: gate_doc, ref: docs/gates/gate-021d-example-truthfulness.md}]
+    verified_at: 2026-12-19
   "021B":
     status: locally_validated_not_deployed
     branch: feat/gate-021b-investigation-context

@@ -4,7 +4,6 @@ import { HeroCheckForm } from "./HeroCheckForm";
 import { AppearanceToggle } from "../../../src/client/AppearanceToggle";
 import { AzureFooter } from "../AzureFooter";
 import { BrandLockup } from "../BrandMark";
-import { VerdictIcon } from "../VerdictUi";
 
 export const metadata: Metadata = {
   title: "CheckBeforeClick | Know the risk before the click",
@@ -70,26 +69,26 @@ export default function AzureWelcomePage() {
               </ul>
             </div>
 
-            <figure aria-label="Sample investigation with illustrative data" className="az-shadow min-w-0 overflow-hidden rounded-2xl border border-az-ln bg-az-sf">
-              <figcaption className="flex items-center justify-between gap-3 border-b border-az-ln px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-az-mu">
-                <span>Sample investigation</span><span>Illustrative data</span>
+            <figure aria-label="Example only — no scan has been run" className="az-shadow min-w-0 overflow-hidden rounded-2xl border border-dashed border-az-ln-strong bg-az-sf">
+              <figcaption className="border-b border-az-ln bg-az-rs px-5 py-4">
+                <strong className="block text-base text-az-tx">Example only — no scan has been run</strong>
+                <p className="mt-1 text-sm leading-relaxed text-az-mu">Fictional demonstration data. This is not a finding about your link, device or this website.</p>
               </figcaption>
               <div className="flex flex-col gap-4 p-5">
                 <p className="break-all font-mono text-[13px] leading-relaxed text-az-mu">
-                  https://login.northbank.com.account-verify.co/session?id=…
+                  https://northbank.account-review.example/session
                 </p>
-                <div className="flex items-center gap-4 rounded-xl bg-az-dg-bg p-4">
-                  <span className="text-az-dg"><VerdictIcon kind="dangerous" size={34} strokeWidth={2} /></span>
+                <div className="rounded-xl border border-dashed border-az-ln-strong bg-az-rs p-4">
                   <div>
-                    <p className="text-xl font-bold text-az-dg">Dangerous — do not open</p>
-                    <p className="mt-0.5 text-sm">High-risk signals were detected.</p>
+                    <p className="text-xl font-bold text-az-tx">Example of a scan result</p>
+                    <p className="mt-1 text-sm text-az-mu">After a real scan, any warning and its supporting findings would appear here. No warning has been generated in this example.</p>
                   </div>
                 </div>
                 <dl className="flex flex-col gap-2 text-sm">
-                  <div className="flex justify-between gap-3 rounded-lg bg-az-rs px-3 py-2.5"><dt>Reputation match: phishing</dt><dd className="text-az-mu">Provider</dd></div>
-                  <div className="flex justify-between gap-3 rounded-lg bg-az-rs px-3 py-2.5"><dt>Host name shown in full, read from the link</dt><dd className="text-az-mu">Link text</dd></div>
+                  <div className="rounded-lg bg-az-rs px-3 py-2.5"><dt className="font-semibold">Example: supporting findings</dt><dd className="mt-1 text-az-mu">A real result explains what the check found and where it came from.</dd></div>
+                  <div className="rounded-lg bg-az-rs px-3 py-2.5"><dt className="font-semibold">Example: next step</dt><dd className="mt-1 text-az-mu">The recommended action follows the actual result, including any uncertainty.</dd></div>
                 </dl>
-                <p className="text-xs text-az-mu">&ldquo;Northbank&rdquo; is an invented name. This card shows how a result is laid out, not a real scan.</p>
+                <p className="text-xs text-az-mu">&ldquo;Northbank&rdquo; and the .example address are fictional. Run a check on your own link to see an actual result.</p>
               </div>
             </figure>
           </div>

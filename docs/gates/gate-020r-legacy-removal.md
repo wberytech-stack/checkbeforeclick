@@ -1,6 +1,6 @@
 # Gate 020R: remove the legacy Supabase, Inngest and Vercel app
 
-Date: 2026-12-19. Branch `gate-020r-legacy-removal`, from `master` at `bb2c7b2`. Draft PR into `master`. Started by the founder on 2026-12-19 ("clean everything from old technology ie vercel, supabase, inngest"). Dependency changes approved by the founder the same day (AGENTS.md section 13): remove `@supabase/ssr`, `@supabase/supabase-js` and `inngest`; add `yaml` 2.9.0 as a devDependency.
+Date: 2026-12-19. Branch `gate-020r-legacy-removal`, from `master` at `bb2c7b2`. Draft PR into `master`. Started by the founder on 2026-12-19 ("clean everything from old technology ie vercel, supabase, inngest"). Dependency changes approved by the founder the same day (AGENTS.md section 13): remove `@supabase/ssr`, `@supabase/supabase-js` and `inngest`; add `yaml` 2.9.0 as a devDependency; then (second approval, "4") remove the packages left unused by the removal.
 
 Nothing was deployed. There is no migration and no Azure action. The live images are unchanged until the founder rebuilds and redeploys.
 
@@ -18,7 +18,7 @@ Nothing was deployed. There is no migration and no Azure action. The live images
 | Legacy workflows | `azure-deploy.yml` (deployed only the legacy image; its Azure-native mode only built and smoke-tested, which `azure-oidc-validate` already does), `staging-verify.yml`, `staging-auth-journeys.yml` |
 | Legacy scripts | `scripts/azure-hosting/` staging guard, integration, auth-journey, smoke and founder bootstrap scripts and fixture; `scripts/audit/export-supabase-baseline.ps1` |
 | create-next-app leftovers | `public/*.svg` (none referenced); `public/.gitkeep` keeps the folder that `Dockerfile.azure-web` copies |
-| Dependencies | `@supabase/ssr`, `@supabase/supabase-js`, `inngest` (179 packages leave the tree) |
+| Dependencies | `@supabase/ssr`, `@supabase/supabase-js`, `inngest` (179 packages leave the tree); then the nine packages nothing references any more: `@anthropic-ai/sdk`, `@base-ui/react`, `class-variance-authority`, `clsx`, `next-themes`, `resend`, `sonner`, `stripe`, `tailwind-merge` (23 more packages leave). Kept: `lucide-react` (Azure pages), `shadcn` and `tw-animate-css` (imported by `app/globals.css`) |
 
 ## Changed
 
@@ -37,7 +37,7 @@ Kept on purpose: `src/server/scan/` and `scripts/validate-*.ts` (PostgreSQL, use
 | --- | --- |
 | `tsc --noEmit -p tsconfig.json` | clean |
 | `eslint .` | 0 errors, 2 warnings, both already on `master` (`app/azure/page.tsx:135`, `src/server/db/postgres.ts:17`) |
-| `CBC_AZURE_ONLY_MODE=1 npm run build` | passes. Routes: `/`, `/azure`, `/azure/welcome`, `/auth/azure/*`, `/auth/callback`, `/api/azure/*`, `/api/healthz` |
+| `CBC_AZURE_ONLY_MODE=1 npm run build` (re-run after the second dependency removal: tsc clean, eslint 0 errors, 47 of 48 suites as below) | passes. Routes: `/`, `/azure`, `/azure/welcome`, `/auth/azure/*`, `/auth/callback`, `/api/azure/*`, `/api/healthz` |
 | Standalone server on loopback | `/` 307 `Location: /azure/welcome`; `/api/healthz` and `/azure/welcome` 200; `/login`, `/dashboard`, `/api/scan`, `/api/inngest`, `/auth/signout`, `/_next/image` 404 |
 | Every `node` test step in `azure-oidc-validate`, `data-plane-validate` and `state-reconcile` (48) | 47 pass, including `test-hosting-safety.ts` 46/0, `test-reconcile.ts` 22/0, `test-orchestrator.ts` 21/0 |
 | `test-worker-job-iac.mjs` | fails only on this CRLF checkout (`core.autocrlf=true`); passes 44/25 on LF copies of the same, unchanged files, as CI checks out |
@@ -48,6 +48,5 @@ Kept on purpose: `src/server/scan/` and `scripts/validate-*.ts` (PostgreSQL, use
 
 ## Out of scope
 
-- Other now-unused UI packages (`@base-ui/react`, `class-variance-authority`, `clsx`, `lucide-react`, `shadcn`, `sonner`, `tailwind-merge`, `tw-animate-css`, `next-themes`) and `@anthropic-ai/sdk`, `resend`, `stripe`: dependency changes need their own approval.
 - Docs: Gate 020Q (PR #94) retires the legacy documentation.
 - Azure resources of the legacy stack (the legacy staging app `ca-cbc-web-stg-cc-001`, legacy Key Vault secrets, the `cbc-web` ACR repository): founder-only (sections 20 and 20A item 4).
